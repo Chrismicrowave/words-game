@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -1477,7 +1478,7 @@ namespace Words.UiMockups.WordListHub.Tests
         }
 
         [Test]
-        public void MyListsShowSeparateEditAndCopy_withOneBindingDrivenPublicationToggle()
+        public void MyListsShowSeparateEditAndCopy_andHideMockPublicationActionsWithoutSteamIdentity()
         {
             WordListHubMockupController controller = harness.Controller;
             WordListHubSceneBindings bindings = harness.Bindings;
@@ -1516,27 +1517,30 @@ namespace Words.UiMockups.WordListHub.Tests
 
             Press(bindings.library.publish.button);
             Assert.That(copy.HasPublishedBinding, Is.True);
-            Assert.That(bindings.library.publish.label.text, Is.EqualTo("Unpublish"));
-            Assert.That(bindings.library.publish.button.gameObject.activeInHierarchy, Is.True);
+            Assert.That(copy.RemoteItemId, Does.StartWith("mock-published-"),
+                "The mock identity is not a live Steam Workshop item ID.");
+            Assert.That(bindings.library.publish.button.gameObject.activeInHierarchy, Is.False,
+                "The existing primary control must not imply Publish when the mock binding would unpublish.");
             Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.False);
             Assert.That(bindings.library.edit.button.gameObject.activeInHierarchy, Is.False);
 
-            // A bound remote identity drives the toggle even if the visible status is stale.
+            // A stale UI callback must not detach a mock binding without a live Steam identity.
             typeof(MockupWordList).GetProperty(nameof(MockupWordList.PublicationStatus))
                 .GetSetMethod(true).Invoke(copy, new object[] { MockupPublicationStatus.NotPublished });
             InvokeRefreshLibraryPage(controller);
-            Assert.That(bindings.library.publish.label.text, Is.EqualTo("Unpublish"));
-            Assert.That(bindings.library.publish.button.interactable, Is.True);
-
-            Press(bindings.library.publish.button);
-            Assert.That(copy.HasPublishedBinding, Is.False);
-            Assert.That(copy.Group, Is.EqualTo(MockupLibraryGroup.MyLists));
-            Assert.That(bindings.library.publish.label.text, Is.EqualTo("Publish"));
-            Assert.That(bindings.library.edit.button.gameObject.activeInHierarchy, Is.True);
-            Assert.That(bindings.library.copyEditWords.button.gameObject.activeInHierarchy, Is.True);
+            Assert.That(bindings.library.publish.button.gameObject.activeInHierarchy, Is.False);
+            InvokePrivate(controller, "TogglePublication", copy.Id);
+            Assert.That(copy.HasPublishedBinding, Is.True,
+                "A mock publication remains intact when a stale toggle callback arrives.");
+            Assert.That(copy.Group, Is.EqualTo(MockupLibraryGroup.MyPublished),
+                "The no-op stale callback leaves the existing publication in My Published.");
+            Assert.That(bindings.library.publish.button.gameObject.activeInHierarchy, Is.False);
+            Assert.That(bindings.library.edit.button.gameObject.activeInHierarchy, Is.False);
+            Assert.That(bindings.library.copyEditWords.button.gameObject.activeInHierarchy, Is.True,
+                "Copy remains a local My Lists action and cannot unpublish the mock item.");
             Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.False);
-            snapshot.AssertUnchanged("Edit, Copy and publication toggle");
-            snapshot.AssertOriginalObjectsStillExist("Edit, Copy and publication toggle");
+            snapshot.AssertUnchanged("Edit, Copy and unidentified mock publication");
+            snapshot.AssertOriginalObjectsStillExist("Edit, Copy and unidentified mock publication");
         }
 
         private static void AssertLibraryRowsMatchQuery(
@@ -4023,7 +4027,7 @@ namespace Words.UiMockups.WordListHub.Tests
                 community.Publications = new[]
                 {
                     new MockupCommunityPublicationInfo(item.Id, item.Title,
-                        state == MockupCommunityPublicationState.Unpublished ? string.Empty : "remote-item",
+                        state == MockupCommunityPublicationState.Unpublished ? string.Empty : "12345",
                         "hash", state, needsAgreement, string.Empty)
                 };
 
@@ -4037,13 +4041,17 @@ namespace Words.UiMockups.WordListHub.Tests
                 backend.CommunityUnlocked = true;
                 InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { item });
                 Assert.That(bindings.library.publish.button.gameObject.activeSelf, Is.True,
-                    "Unlocking Community should restore the valid publication action: " + state);
+                    "The existing primary Workshop action stays in the same position for each state: " + state);
                 Assert.That(bindings.library.publish.button.interactable, Is.True);
                 Assert.That(bindings.library.publish.label.text,
-                    Is.EqualTo(published ? "Unpublish"
+                    Is.EqualTo(published ? "Permanently delete Workshop item"
                         : state == MockupCommunityPublicationState.Unpublished ? "Publish" : "Refresh status"));
                 Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.EqualTo(needsAgreement),
-                    "Only an agreement-needed publication should expose the Workshop agreement action.");
+                    "The secondary control is reserved for the existing agreement page action.");
+                if (published)
+                    Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.False);
+                if (needsAgreement)
+                    Assert.That(bindings.library.unpublish.label.text, Is.EqualTo("Open Workshop page"));
             }
 
             community.IsRemoteAuthenticated = false;
@@ -4065,19 +4073,21 @@ namespace Words.UiMockups.WordListHub.Tests
             SetProperty(item, nameof(MockupWordList.PublicationStatus), MockupPublicationStatus.Published);
             community.Publications = new[]
             {
-                new MockupCommunityPublicationInfo(item.Id, item.Title, "remote-item",
+                new MockupCommunityPublicationInfo(item.Id, item.Title, "12345",
                     "hash", MockupCommunityPublicationState.Published, false, string.Empty)
             };
             InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { item });
             Assert.That(bindings.library.publish.button.gameObject.activeSelf, Is.True,
-                "An unlocked published list keeps its Unpublish action visible while Steam is signed out.");
+                "The primary Workshop control remains visible for the existing publication.");
+            Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.False,
+                "An active publication has no secondary action without an agreement requirement.");
             bindings.library.publish.button.onClick.Invoke();
-            Assert.That(community.UnpublishCalls, Is.Zero,
-                "An unauthenticated Unpublish click reports locally without making a remote call.");
+            Assert.That(community.DeleteCalls, Is.Zero,
+                "An unauthenticated permanent-delete click reports locally without making a remote call.");
 
             community.Publications = new[]
             {
-                new MockupCommunityPublicationInfo(item.Id, item.Title, "remote-item",
+                new MockupCommunityPublicationInfo(item.Id, item.Title, "12345",
                     "hash", MockupCommunityPublicationState.NeedsAgreement, true, string.Empty)
             };
             InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { item });
@@ -4106,6 +4116,136 @@ namespace Words.UiMockups.WordListHub.Tests
                 as WordListHubFeedbackView;
             Assert.That(feedback, Is.Not.Null);
             Assert.That(feedback.MessageText.text, Does.Contain("manual recovery"));
+        }
+
+        [Test]
+        public void WorkshopManagementRowsKeepHistoricalAndOrphanedActiveIdsDistinctAndDeleteExactTarget()
+        {
+            GameObject root = NewObject("Workshop management test", null,
+                typeof(RectTransform), typeof(Canvas));
+            root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            root.GetComponent<RectTransform>().sizeDelta = new Vector2(1280f, 720f);
+            GameObject toastHost = NewObject("Workshop management toast host", null,
+                typeof(RectTransform), typeof(Canvas));
+            WordListHubSceneBindings bindings = NewObject("Workshop management bindings", root.transform,
+                typeof(WordListHubSceneBindings)).GetComponent<WordListHubSceneBindings>();
+            bindings.hostRoot = toastHost;
+            bindings.library = new WordListHubSceneBindings.LibraryPageBinding
+            {
+                detailTitle = NewText("Detail title", root.transform),
+                detailDescription = NewText("Detail description", root.transform),
+                detailMetadata = NewText("Detail metadata", root.transform),
+                detailWordsLabel = NewText("Detail words label", root.transform),
+                detailWords = NewText("Detail words", root.transform),
+                detailStatus = NewText("Detail status", root.transform),
+                delete = CreateButtonBinding("Local delete", root.transform, "Delete local list"),
+                play = CreateButtonBinding("Play", root.transform, "Play"),
+                edit = CreateButtonBinding("Edit", root.transform, "Edit"),
+                copyEditWords = CreateButtonBinding("Copy", root.transform, "Copy"),
+                publish = CreateButtonBinding("Publish", root.transform, "Publish"),
+                unpublish = CreateButtonBinding("Workshop delete", root.transform, "Delete"),
+                exportList = CreateButtonBinding("Export", root.transform, "Export")
+            };
+            bindings.modal.root = NewObject("Modal root", root.transform);
+            bindings.modal.title = NewText("Modal title", bindings.modal.root.transform);
+            bindings.modal.deleteList = new WordListHubSceneBindings.ConfirmationBinding
+            {
+                root = NewObject("Delete confirmation", bindings.modal.root.transform),
+                message = NewText("Delete confirmation message", bindings.modal.root.transform),
+                confirmButton = CreateButtonBinding("Confirm delete", bindings.modal.root.transform, "Confirm").button,
+                confirmLabel = NewText("Confirm delete label", bindings.modal.root.transform),
+                cancelButton = CreateButtonBinding("Cancel delete", bindings.modal.root.transform, "Cancel").button,
+                cancelLabel = NewText("Cancel delete label", bindings.modal.root.transform)
+            };
+
+            var backend = new PageAccessStore { LibraryUnlocked = true, CommunityUnlocked = true };
+            MockupWordList existingList = backend.FindById("mock-list-shop-signs");
+            Assert.That(existingList, Is.Not.Null);
+            var community = new FakeCommunityAsync { IsRemoteAuthenticated = true };
+            community.Publications = new[]
+            {
+                new MockupCommunityPublicationInfo(existingList.Id, existingList.Title,
+                    "91001", "hash", MockupCommunityPublicationState.Published, false, string.Empty,
+                    new[] { "81001" }),
+                new MockupCommunityPublicationInfo("deleted-local-list", "Unknown old title",
+                    "91002", "hash", MockupCommunityPublicationState.Published, false, string.Empty,
+                    new[] { "81002" })
+            };
+
+            WordListHubMockupController controller = NewObject("Workshop management controller", root.transform)
+                .AddComponent<WordListHubMockupController>();
+            SetPrivateField(controller, "sceneBindings", bindings);
+            SetPrivateField(controller, "productionMode", true);
+            SetPrivateField(controller, "backend", backend);
+            SetPrivateField(controller, "communityAsync", community);
+            SetPrivateField(controller, "query", new MockupLibraryQuery());
+
+            object projectedItems = InvokePrivate(controller, "BuildWorkshopManagementItems");
+            IEnumerable projected = (IEnumerable)projectedItems;
+            object[] rows = projected.Cast<object>().ToArray();
+            PropertyInfo remoteIdProperty = rows[0].GetType().GetProperty("RemoteItemId");
+            PropertyInfo isActiveProperty = rows[0].GetType().GetProperty("IsActive");
+            Dictionary<string, bool> identities = rows.ToDictionary(
+                row => (string)remoteIdProperty.GetValue(row),
+                row => (bool)isActiveProperty.GetValue(row), StringComparer.Ordinal);
+            Assert.That(identities.Count, Is.EqualTo(3));
+            Assert.That(identities["81001"], Is.False);
+            Assert.That(identities["81002"], Is.False,
+                "The previously withdrawn ID remains manageable after its local list is gone.");
+            Assert.That(identities["91002"], Is.True,
+                "An active publication with no local source is shown as an active Workshop upload.");
+            Assert.That(identities.ContainsKey("91001"), Is.False,
+                "A canonical active row must not be duplicated by the orphan projection.");
+
+            SetPrivateField(controller, "workshopManagementItems", projectedItems);
+            SetPrivateField(controller, "selectedWorkshopManagementItemId", "81002");
+            Type pageType = typeof(WordListHubMockupController).GetNestedType("Page",
+                BindingFlags.NonPublic);
+            SetPrivateField(controller, "currentPage", Enum.Parse(pageType, "Achievements"));
+            InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { existingList });
+            Assert.That(bindings.library.detailTitle.text, Is.EqualTo("Previous Workshop upload"));
+            Assert.That(bindings.library.detailMetadata.text, Does.Contain("81002"));
+            Assert.That(bindings.library.play.button.gameObject.activeSelf, Is.False);
+            Assert.That(bindings.library.copyEditWords.button.gameObject.activeSelf, Is.False);
+            Assert.That(bindings.library.delete.button.gameObject.activeSelf, Is.False,
+                "An archived Workshop row cannot trigger local list deletion.");
+
+            backend.CommunityUnlocked = false;
+            InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { existingList });
+            Assert.That(bindings.library.publish.button.gameObject.activeSelf, Is.False,
+                "Archived Workshop deletion remains behind the Community unlock gate.");
+            InvokePrivate(controller, "RequestDeleteWorkshopItem", "81002", "deleted-local-list");
+            Assert.That(bindings.modal.title.text, Is.Empty,
+                "The request-time guard must not open a delete confirmation while Community is locked.");
+            Assert.That(community.DeletedRemoteItemIds, Is.Empty);
+
+            backend.CommunityUnlocked = true;
+            InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { existingList });
+            Assert.That(bindings.library.publish.label.text, Is.EqualTo("Permanently delete Workshop item"));
+            Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.False,
+                "Permanent deletion reuses the existing primary Workshop control.");
+
+            bindings.modal.deleteList.confirmButton.onClick.AddListener(
+                () => InvokePrivate(controller, "ConfirmDeleteList"));
+            bindings.library.publish.button.onClick.Invoke();
+            Assert.That(bindings.modal.title.text, Is.EqualTo("Permanently delete Workshop item?"));
+            Assert.That(bindings.modal.deleteList.message.text, Does.Contain("81002"));
+            Assert.That(bindings.modal.deleteList.message.text, Does.Not.Contain("91002"));
+            Assert.That(bindings.modal.deleteList.confirmLabel.text, Is.EqualTo("Permanently delete"));
+            bindings.modal.deleteList.confirmButton.onClick.Invoke();
+            Assert.That(community.DeletedRemoteItemIds, Does.Contain("81002"));
+            Assert.That(community.DeletedRemoteItemIds, Does.Not.Contain("91002"));
+
+            SetPrivateField(controller, "selectedWorkshopManagementItemId", "91002");
+            InvokePrivate(controller, "UpdateLibraryDetail", new List<MockupWordList> { existingList });
+            Assert.That(bindings.library.detailTitle.text, Is.EqualTo("Active Workshop upload"));
+            Assert.That(bindings.library.publish.label.text, Is.EqualTo("Permanently delete Workshop item"));
+            Assert.That(bindings.library.unpublish.button.gameObject.activeSelf, Is.False);
+            bindings.library.publish.button.onClick.Invoke();
+            Assert.That(bindings.modal.deleteList.message.text, Does.Contain("91002"));
+            Assert.That(bindings.modal.deleteList.message.text, Does.Not.Contain("81002"));
+            bindings.modal.deleteList.confirmButton.onClick.Invoke();
+            Assert.That(community.DeletedRemoteItemIds.Last(), Is.EqualTo("91002"));
         }
 
         [Test]
@@ -5128,7 +5268,9 @@ namespace Words.UiMockups.WordListHub.Tests
             public IReadOnlyList<MockupCommunityPublicationInfo> Publications { get; set; }
                 = Array.Empty<MockupCommunityPublicationInfo>();
             public int PublishCalls { get; private set; }
-            public int UnpublishCalls { get; private set; }
+            public int DeleteCalls { get; private set; }
+            public string DeletedRemoteItemId { get; private set; }
+            public List<string> DeletedRemoteItemIds { get; } = new List<string>();
             public int ReconcileCalls { get; private set; }
             public int ItemPageCalls { get; private set; }
             public bool LocalPublicationLocked { get; set; }
@@ -5167,11 +5309,13 @@ namespace Words.UiMockups.WordListHub.Tests
                 PublishCalls++;
                 throw new NotSupportedException();
             }
-            public Task<MockupCommunityPublicationResult> UnpublishAsync(
-                string localListId, CancellationToken cancellationToken)
+            public Task<MockupActionResult> DeletePublishedItemAsync(
+                string remoteItemId, CancellationToken cancellationToken)
             {
-                UnpublishCalls++;
-                throw new NotSupportedException();
+                DeleteCalls++;
+                DeletedRemoteItemId = remoteItemId;
+                DeletedRemoteItemIds.Add(remoteItemId);
+                return Task.FromResult(new MockupActionResult(true, "Workshop item permanently deleted."));
             }
             public Task<MockupCommunityPublicationResult> ReconcilePublicationAsync(
                 string localListId, CancellationToken cancellationToken)

@@ -139,6 +139,134 @@ namespace Words.Community.Tests
         }
 
         [Test]
+        public void OlderPublicationJournalWithoutDeleteFieldLoadsAsNoPendingDelete()
+        {
+            string journal = Path.Combine(stateRoot, AppId.ToString(), AccountId.ToString(), "publications.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(journal));
+            string json = "{\"schemaVersion\":1,\"publications\":[{"
+                + "\"localListId\":\"older-schema\",\"title\":\"Old\","
+                + "\"contentHash\":\"" + new string('a', 64) + "\","
+                + "\"publicationFingerprint\":\"" + new string('b', 64) + "\","
+                + "\"activeRemoteItemId\":\"\",\"previousRemoteItemIds\":[],"
+                + "\"status\":0,\"needsLegalAgreement\":false,\"recoveryFromStatus\":0,"
+                + "\"operationId\":\"old-op\",\"lastError\":\"\"}]}";
+            File.WriteAllText(journal, json);
+
+            var registry = new CommunityPublicationRegistry(stateRoot, new CommunityAccountScope(AppId, AccountId));
+            Assert.That(registry.TryGetPublication("older-schema", out CommunityPublication publication), Is.True);
+            Assert.That(publication.PendingDeleteRemoteItemId, Is.Null);
+            Assert.That(publication.Status, Is.EqualTo(CommunityPublicationStatus.Unpublished));
+        }
+
+        [Test]
+        public async Task PermanentDeleteRemovesOnlyRequestedActiveOrArchivedItem()
+        {
+            var gateway = new FakeCommunityGateway(AppId, AccountId, CommunityAvailability.Available);
+            var service = CreateService(gateway);
+            var registry = new CommunityPublicationRegistry(stateRoot, new CommunityAccountScope(AppId, AccountId));
+            const string localListId = "delete-active-and-archive";
+            CreatePublishedHistory(registry, localListId, 41001, 41002);
+
+            gateway.DeleteResult = CommunityResult<CommunityDeleteReceipt>.Success(
+                new CommunityDeleteReceipt(new CommunityItemKey(AppId, 41001)));
+            CommunityResult<CommunityPublication> archived = await service.DeletePublishedItemAsync(41001,
+                CancellationToken.None);
+            Assert.That(archived.Succeeded, Is.True, archived.Error?.Message);
+            Assert.That(archived.Value.ActiveRemoteItemId, Is.EqualTo(41002UL));
+            Assert.That(archived.Value.PreviousRemoteItemIds, Is.Empty);
+            Assert.That(archived.Value.Status, Is.EqualTo(CommunityPublicationStatus.Published));
+
+            gateway.DeleteResult = CommunityResult<CommunityDeleteReceipt>.Success(
+                new CommunityDeleteReceipt(new CommunityItemKey(AppId, 41002)));
+            CommunityResult<CommunityPublication> active = await service.DeletePublishedItemAsync(41002,
+                CancellationToken.None);
+            Assert.That(active.Succeeded, Is.True, active.Error?.Message);
+            Assert.That(active.Value.ActiveRemoteItemId, Is.Null);
+            Assert.That(active.Value.PreviousRemoteItemIds, Is.Empty);
+            Assert.That(active.Value.Status, Is.EqualTo(CommunityPublicationStatus.Unpublished));
+            Assert.That(gateway.DeleteCalls, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task DeleteFailureRestoresStablePublicationState()
+        {
+            var gateway = new FakeCommunityGateway(AppId, AccountId, CommunityAvailability.Available)
+            {
+                DeleteResult = CommunityResult<CommunityDeleteReceipt>.Failure(
+                    new CommunityError(CommunityErrorCode.InvalidContent, "Steam rejected deletion."))
+            };
+            var service = CreateService(gateway);
+            var registry = new CommunityPublicationRegistry(stateRoot, new CommunityAccountScope(AppId, AccountId));
+            CreatePublishedHistory(registry, "delete-failure", 42001);
+
+            CommunityResult<CommunityPublication> result = await service.DeletePublishedItemAsync(42001,
+                CancellationToken.None);
+            Assert.That(result.Outcome, Is.EqualTo(CommunityOperationOutcome.Failed));
+            Assert.That(service.TryGetPublication("delete-failure", out CommunityPublication current), Is.True);
+            Assert.That(current.Status, Is.EqualTo(CommunityPublicationStatus.Published));
+            Assert.That(current.ActiveRemoteItemId, Is.EqualTo(42001UL));
+            Assert.That(current.PendingDeleteRemoteItemId, Is.Null);
+        }
+
+        [Test]
+        public async Task DeleteUnknownOutcomeBlocksOtherIdsAndRetriesOnlyExactTrackedId()
+        {
+            var gateway = new FakeCommunityGateway(AppId, AccountId, CommunityAvailability.Available);
+            var service = CreateService(gateway);
+            var registry = new CommunityPublicationRegistry(stateRoot, new CommunityAccountScope(AppId, AccountId));
+            CreatePublishedHistory(registry, "delete-recovery", 43001, 43002);
+            gateway.DeleteResult = CommunityResult<CommunityDeleteReceipt>.Success(
+                new CommunityDeleteReceipt(new CommunityItemKey(AppId, 43999)));
+
+            CommunityResult<CommunityPublication> unknown = await service.DeletePublishedItemAsync(43001,
+                CancellationToken.None);
+            Assert.That(unknown.Outcome, Is.EqualTo(CommunityOperationOutcome.RecoveryRequired));
+            Assert.That(unknown.Value.PendingDeleteRemoteItemId, Is.EqualTo(43001UL));
+            Assert.That(gateway.LastDeleteKey.RemoteItemId, Is.EqualTo(43001UL));
+
+            CommunityResult<CommunityPublication> different = await service.DeletePublishedItemAsync(43002,
+                CancellationToken.None);
+            Assert.That(different.Succeeded, Is.False);
+            Assert.That(gateway.DeleteCalls, Is.EqualTo(1), "A different item must not be sent while deletion is unresolved.");
+
+            gateway.DeleteResult = CommunityResult<CommunityDeleteReceipt>.Success(
+                new CommunityDeleteReceipt(new CommunityItemKey(AppId, 43001), wasAlreadyAbsent: true));
+            CommunityResult<CommunityPublication> retry = await service.DeletePublishedItemAsync(43001,
+                CancellationToken.None);
+            Assert.That(retry.Succeeded, Is.True, retry.Error?.Message);
+            Assert.That(retry.Value.PendingDeleteRemoteItemId, Is.Null);
+            Assert.That(retry.Value.ActiveRemoteItemId, Is.EqualTo(43002UL));
+            Assert.That(retry.Value.PreviousRemoteItemIds, Is.Empty);
+            Assert.That(gateway.DeleteCalls, Is.EqualTo(2));
+            Assert.That(gateway.LastDeleteKey.RemoteItemId, Is.EqualTo(43001UL));
+        }
+
+        private static void CreatePublishedHistory(CommunityPublicationRegistry registry,
+            string localListId, params ulong[] itemIds)
+        {
+            string hash = new string('a', 64);
+            string fingerprint = new string('b', 64);
+            for (int index = 0; index < itemIds.Length; index++)
+            {
+                string operationId = "create-" + itemIds[index];
+                CommunityResult<CommunityPublication> created = registry.BeginCreate(
+                    localListId, "Delete test", hash, fingerprint, operationId);
+                Assert.That(created.Succeeded, Is.True, created.Error?.Message);
+                var key = new CommunityItemKey(AppId, itemIds[index]);
+                Assert.That(registry.RecordCreatedRemoteId(localListId, operationId, key, false).Succeeded, Is.True);
+                string submitId = "submit-" + itemIds[index];
+                Assert.That(registry.MarkSubmitting(localListId, submitId).Succeeded, Is.True);
+                Assert.That(registry.MarkPublished(localListId, submitId, key).Succeeded, Is.True);
+                if (index < itemIds.Length - 1)
+                {
+                    string unpublishId = "unpublish-" + itemIds[index];
+                    Assert.That(registry.MarkUnpublishing(localListId, unpublishId, itemIds[index]).Succeeded, Is.True);
+                    Assert.That(registry.MarkUnpublished(localListId, unpublishId, itemIds[index]).Succeeded, Is.True);
+                }
+            }
+        }
+
+        [Test]
         public void CorruptPublicationJournalFailsClosedAndRemainsUntouched()
         {
             string journal = Path.Combine(stateRoot, AppId.ToString(), AccountId.ToString(), "publications.json");
@@ -506,10 +634,13 @@ namespace Words.Community.Tests
             public CommunityResult<CommunityCreateReceipt> CreateResult;
             public CommunityResult<CommunityRemoteItemState> SubmitResult;
             public CommunityResult<CommunityRemoteItemState> VisibilityResult;
+            public CommunityResult<CommunityDeleteReceipt> DeleteResult;
             public int QueryCalls;
             public int CreateCalls;
             public int SubmitCalls;
             public int DetailsCalls;
+            public int DeleteCalls;
+            public CommunityItemKey LastDeleteKey;
             public int DisposeCalls;
 
             public FakeCommunityGateway(uint appId, ulong accountId, CommunityAvailability availability)
@@ -562,6 +693,15 @@ namespace Words.Community.Tests
 
             public Task<CommunityResult<CommunityRemoteItemState>> SetVisibilityAsync(CommunityItemKey key,
                 CommunityVisibility visibility, CancellationToken cancellationToken) => Task.FromResult(VisibilityResult);
+
+            public Task<CommunityResult<CommunityDeleteReceipt>> DeleteItemAsync(CommunityItemKey key,
+                CancellationToken cancellationToken)
+            {
+                DeleteCalls++;
+                LastDeleteKey = key;
+                return Task.FromResult(DeleteResult ?? CommunityResult<CommunityDeleteReceipt>.Failure(
+                    new CommunityError(CommunityErrorCode.Unknown, "unused")));
+            }
 
             public void Dispose() { DisposeCalls++; }
         }

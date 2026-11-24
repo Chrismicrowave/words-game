@@ -299,6 +299,106 @@ namespace Words.Community
                 : CommunityResult<CommunityPublication>.RecoveryRequired(publication, archived.Error, operationId);
         }
 
+        public async Task<CommunityResult<CommunityPublication>> DeletePublishedItemAsync(ulong remoteItemId,
+            CancellationToken cancellationToken)
+        {
+            if (cancellationToken.IsCancellationRequested) return CommunityResult<CommunityPublication>.Canceled();
+            if (!IsRemoteAuthenticated)
+                return Failure<CommunityPublication>(RemoteAuthErrorCode(), RemoteAuthErrorMessage(), retryable: true);
+            if (remoteItemId == 0)
+                return Failure<CommunityPublication>(CommunityErrorCode.InvalidContent,
+                    "A remote item ID is required for permanent deletion.");
+
+            CommunityAccountScope scope = CurrentScope();
+            if (scope == null || scope.AccountId != CurrentAccountId)
+                return Failure<CommunityPublication>(CommunityErrorCode.NotLoggedIn,
+                    "A current Steam account is required to delete its Workshop item.", retryable: true);
+            CommunityPublicationRegistry registry = GetPublicationRegistry(scope);
+            if (registry.LoadError != null)
+                return Failure<CommunityPublication>(CommunityErrorCode.StorageFailure,
+                    "The publication journal could not be read safely.");
+
+            List<CommunityPublication> matches = registry.GetPublications().Where(item => item != null
+                && (item.ActiveRemoteItemId == remoteItemId
+                    || (item.PreviousRemoteItemIds ?? Array.Empty<ulong>()).Contains(remoteItemId))).ToList();
+            if (matches.Count == 0 || matches.Count > 1)
+                return registry.BeginDelete(remoteItemId, Guid.NewGuid().ToString("N"));
+
+            using (IDisposable operationLease = registry.TryAcquireDeleteOperationLock(matches[0].LocalListId))
+            {
+                if (operationLease == null)
+                    return Failure<CommunityPublication>(CommunityErrorCode.Conflict,
+                        "Another publication operation is already handling this item.");
+
+                string requestedOperationId = Guid.NewGuid().ToString("N");
+                CommunityResult<CommunityPublication> intent = registry.BeginDelete(remoteItemId, requestedOperationId);
+                bool isRetry = intent.Outcome == CommunityOperationOutcome.RecoveryRequired
+                    && intent.Value?.PendingDeleteRemoteItemId == remoteItemId;
+                if (!intent.Succeeded && !isRetry || intent.Value == null) return intent;
+
+                CommunityPublication publication = intent.Value;
+                string operationId = isRetry
+                    ? (publication.OperationId ?? intent.OperationId)
+                    : (intent.OperationId ?? requestedOperationId);
+                var key = new CommunityItemKey(scope.ConsumerAppId, remoteItemId);
+                if (cancellationToken.IsCancellationRequested)
+                    return isRetry
+                        ? CommunityResult<CommunityPublication>.RecoveryRequired(publication,
+                            new CommunityError(CommunityErrorCode.RecoveryRequired,
+                                "Retry was canceled before contacting Steam; the original delete outcome remains unresolved.", true), operationId)
+                        : RestoreDeleteIntent(registry, publication, operationId, remoteItemId,
+                            "Permanent deletion was canceled before contacting Steam.", canceled: true);
+                if (CurrentAccountId != scope.AccountId || !IsRemoteAuthenticated)
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        "The Steam account changed before the delete request could be confirmed.");
+
+                CommunityResult<CommunityDeleteReceipt> result;
+                try
+                {
+                    result = await gateway.DeleteItemAsync(key, cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        "Permanent deletion may have reached Steam but did not return a terminal result: "
+                        + exception.Message);
+                }
+
+                if (CurrentAccountId != scope.AccountId || !IsRemoteAuthenticated)
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        "The Steam account changed while permanent deletion was pending; reconcile before retrying.");
+                if (result == null)
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        "The gateway returned no delete result; reconcile before retrying.");
+                if (result.Outcome == CommunityOperationOutcome.Canceled)
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        "Steam canceled the request without confirming whether deletion completed.");
+                if (result.Outcome == CommunityOperationOutcome.Failed)
+                {
+                    if (isRetry)
+                        return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                            result.Error?.Message ?? "Steam rejected the retry; the original delete outcome remains unresolved.");
+                    return RestoreDeleteIntent(registry, publication, operationId, remoteItemId,
+                        result.Error?.Message ?? "Steam rejected the permanent delete request.", result.Error);
+                }
+                if (result.Outcome == CommunityOperationOutcome.OutcomeUnknown
+                    || result.Outcome == CommunityOperationOutcome.RecoveryRequired)
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        result.Error?.Message ?? "Steam's delete outcome is unknown; reconcile before retrying.");
+                if (!result.Succeeded || result.Value == null || result.Value.Key == null
+                    || !result.Value.Key.Equals(key))
+                    return PreserveDeleteIntent(registry, publication, operationId, remoteItemId,
+                        "Steam did not confirm deletion of the exact requested Workshop item.");
+
+                CommunityResult<CommunityPublication> deleted = registry.MarkDeleteSucceeded(
+                    publication.LocalListId, operationId, remoteItemId);
+                return deleted.Succeeded ? deleted
+                    : CommunityResult<CommunityPublication>.RecoveryRequired(publication,
+                        deleted.Error ?? new CommunityError(CommunityErrorCode.RecoveryRequired,
+                            "Steam deleted the item but the publication journal could not be updated."), operationId);
+            }
+        }
+
         public async Task<CommunityResult<CommunityPublication>> ReconcilePublicationAsync(
             string localListId, CancellationToken cancellationToken)
         {
@@ -310,6 +410,11 @@ namespace Words.Community
             CommunityPublicationRegistry registry = GetPublicationRegistry(scope);
             if (!registry.TryGetPublication(localListId, out CommunityPublication publication))
                 return Failure<CommunityPublication>(CommunityErrorCode.NotFound, "No publication journal entry exists.");
+            if (publication.PendingDeleteRemoteItemId.HasValue)
+                return CommunityResult<CommunityPublication>.RecoveryRequired(publication,
+                    new CommunityError(CommunityErrorCode.RecoveryRequired,
+                        "Retry permanent deletion for the recorded item ID to resolve this operation.", true),
+                    publication.OperationId);
             if (!publication.ActiveRemoteItemId.HasValue)
                 return CommunityResult<CommunityPublication>.RecoveryRequired(publication,
                     new CommunityError(CommunityErrorCode.RecoveryRequired,
@@ -379,6 +484,33 @@ namespace Words.Community
             return registry.ReconcileKnownRemote(localListId, operationId, key,
                 details.OwnerAccountId, details.RemoteStatus, details.ContentHash,
                 details.Title, fullMetadataVerified);
+        }
+
+        private static CommunityResult<CommunityPublication> RestoreDeleteIntent(
+            CommunityPublicationRegistry registry, CommunityPublication publication,
+            string operationId, ulong remoteItemId, string message,
+            CommunityError error = null, bool canceled = false)
+        {
+            CommunityResult<CommunityPublication> restored = registry.MarkDeleteFailed(
+                publication.LocalListId, operationId, remoteItemId, message);
+            if (!restored.Succeeded)
+                return CommunityResult<CommunityPublication>.RecoveryRequired(publication,
+                    restored.Error ?? new CommunityError(CommunityErrorCode.RecoveryRequired,
+                        "The delete failed, but its journal intent could not be restored."), operationId);
+            if (canceled) return CommunityResult<CommunityPublication>.Canceled(operationId);
+            return CommunityResult<CommunityPublication>.Failure(error
+                ?? new CommunityError(CommunityErrorCode.Unknown, message), operationId);
+        }
+
+        private static CommunityResult<CommunityPublication> PreserveDeleteIntent(
+            CommunityPublicationRegistry registry, CommunityPublication publication,
+            string operationId, ulong remoteItemId, string message)
+        {
+            CommunityResult<CommunityPublication> pending = registry.MarkDeleteUnknown(
+                publication.LocalListId, operationId, remoteItemId, message);
+            return CommunityResult<CommunityPublication>.RecoveryRequired(
+                pending.Succeeded ? pending.Value : publication,
+                pending.Error ?? new CommunityError(CommunityErrorCode.RecoveryRequired, message, true), operationId);
         }
 
         private static CommunityResult<CommunityPublication> CreateUnknown(

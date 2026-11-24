@@ -550,47 +550,38 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
         }
     }
 
-    public async Task<MockupCommunityPublicationResult> UnpublishAsync(string localListId,
+    public async Task<MockupActionResult> DeletePublishedItemAsync(string remoteItemId,
         CancellationToken cancellationToken)
     {
         if (disposed || cancellationToken.IsCancellationRequested)
-            return PublicationFailure("Unpublish was canceled.");
-        if (string.IsNullOrWhiteSpace(localListId))
-            return PublicationFailure("The selected My List identity is invalid.");
+            return new MockupActionResult(false, "Workshop item deletion was canceled.");
+        if (!ulong.TryParse(remoteItemId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) || id == 0)
+            return new MockupActionResult(false, "The Workshop item ID is invalid.");
+        if (!service.IsRemoteAuthenticated)
+            return new MockupActionResult(false,
+                "Sign in to the Steam account that owns this Workshop item to delete it.");
 
         try
         {
-            CommunityPublication publication = service.GetPublications()
-                .FirstOrDefault(item => item != null
-                    && string.Equals(item.LocalListId, localListId, StringComparison.Ordinal));
-            if (publication == null || !publication.ActiveRemoteItemId.HasValue)
-                return PublicationFailure("This My List has no active Workshop item to unpublish.");
-            SetProgress(new MockupCommunityProgress("Unpublishing", null,
-                "Making the Workshop item private…"));
-            CommunityResult<CommunityPublication> result = await service.UnpublishAsync(
-                publication.ActiveRemoteItemId.Value, cancellationToken);
+            CommunityResult<CommunityPublication> result = await service.DeletePublishedItemAsync(
+                id, cancellationToken);
             if (result == null)
-                return PublicationFailure("Workshop visibility change returned no result.");
-            if (result.Outcome == CommunityOperationOutcome.RecoveryRequired
-                || result.Outcome == CommunityOperationOutcome.OutcomeUnknown)
-                return PublicationRecovery(result.Value ?? publication, ErrorMessage(result.Error));
-            if (!result.Succeeded || result.Value == null)
-                return PublicationFailure(ErrorMessage(result.Error));
-            RaiseChanged();
-            return PublicationSuccess(result.Value,
-                "Unpublished. The Workshop item was made private; your My List and records remain local.");
+                return new MockupActionResult(false, "Workshop item deletion returned no result.");
+            if (!result.Succeeded)
+                return new MockupActionResult(false, ErrorMessage(result.Error));
+
+            return new MockupActionResult(true, "Workshop item permanently deleted.");
         }
         catch (OperationCanceledException)
         {
-            return PublicationFailure("Unpublish was canceled.");
+            return new MockupActionResult(false, "Workshop item deletion was canceled.");
         }
         catch (Exception exception)
         {
-            return PublicationFailure("Unpublish failed: " + exception.Message);
+            return new MockupActionResult(false, "Workshop item deletion failed: " + exception.Message);
         }
         finally
         {
-            SetProgress(null);
             RaiseChanged();
         }
     }
@@ -827,7 +818,9 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
         }
         return new MockupCommunityPublicationInfo(publication.LocalListId, publication.Title,
             publication.ActiveRemoteItemId?.ToString(CultureInfo.InvariantCulture),
-            publication.ContentHash, state, publication.NeedsLegalAgreement, publication.LastError);
+            publication.ContentHash, state, publication.NeedsLegalAgreement, publication.LastError,
+            publication.PreviousRemoteItemIds?.Select(id => id.ToString(CultureInfo.InvariantCulture)),
+            publication.PendingDeleteRemoteItemId?.ToString(CultureInfo.InvariantCulture));
     }
 
     private static MockupCommunityPublicationResult PublicationSuccess(

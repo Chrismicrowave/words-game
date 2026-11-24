@@ -41,6 +41,19 @@ namespace Words.Community
         }
     }
 
+    /// <summary>Confirms that one exact published Workshop item was permanently removed.</summary>
+    public sealed class CommunityDeleteReceipt
+    {
+        public CommunityItemKey Key { get; }
+        public bool WasAlreadyAbsent { get; }
+
+        public CommunityDeleteReceipt(CommunityItemKey key, bool wasAlreadyAbsent = false)
+        {
+            Key = key ?? throw new ArgumentNullException(nameof(key));
+            WasAlreadyAbsent = wasAlreadyAbsent;
+        }
+    }
+
     public enum CommunityVisibility
     {
         Public,
@@ -111,6 +124,8 @@ namespace Words.Community
             CancellationToken cancellationToken);
         Task<CommunityResult<CommunityRemoteItemState>> SubmitPublicationAsync(CommunitySubmitRequest request,
             IProgress<CommunityTransferProgress> progress, CancellationToken cancellationToken);
+        Task<CommunityResult<CommunityDeleteReceipt>> DeleteItemAsync(CommunityItemKey key,
+            CancellationToken cancellationToken);
         Task<CommunityResult<CommunityRemoteItemState>> SetVisibilityAsync(CommunityItemKey key,
             CommunityVisibility visibility, CancellationToken cancellationToken);
     }

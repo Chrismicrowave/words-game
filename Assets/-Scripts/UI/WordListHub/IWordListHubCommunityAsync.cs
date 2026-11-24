@@ -36,7 +36,7 @@ namespace Words.UiMockups.WordListHub
         Task<MockupActionResult> RestoreHiddenItemsAsync(CancellationToken cancellationToken);
         Task<MockupCommunityPublicationResult> PublishAsync(string localListId,
             CancellationToken cancellationToken);
-        Task<MockupCommunityPublicationResult> UnpublishAsync(string localListId,
+        Task<MockupActionResult> DeletePublishedItemAsync(string remoteItemId,
             CancellationToken cancellationToken);
         Task<MockupCommunityPublicationResult> ReconcilePublicationAsync(string localListId,
             CancellationToken cancellationToken);
@@ -62,6 +62,8 @@ namespace Words.UiMockups.WordListHub
         public string LocalListId { get; }
         public string Title { get; }
         public string RemoteItemId { get; }
+        public IReadOnlyList<string> PreviousRemoteItemIds { get; }
+        public string PendingDeleteRemoteItemId { get; }
         public string ContentHash { get; }
         public MockupCommunityPublicationState State { get; }
         public bool NeedsLegalAgreement { get; }
@@ -69,11 +71,15 @@ namespace Words.UiMockups.WordListHub
 
         public MockupCommunityPublicationInfo(string localListId, string title,
             string remoteItemId, string contentHash, MockupCommunityPublicationState state,
-            bool needsLegalAgreement, string lastError)
+            bool needsLegalAgreement, string lastError,
+            IEnumerable<string> previousRemoteItemIds = null,
+            string pendingDeleteRemoteItemId = null)
         {
             LocalListId = localListId ?? string.Empty;
             Title = title ?? string.Empty;
             RemoteItemId = remoteItemId ?? string.Empty;
+            PreviousRemoteItemIds = new List<string>(previousRemoteItemIds ?? Array.Empty<string>()).AsReadOnly();
+            PendingDeleteRemoteItemId = pendingDeleteRemoteItemId ?? string.Empty;
             ContentHash = contentHash ?? string.Empty;
             State = state;
             NeedsLegalAgreement = needsLegalAgreement;

@@ -140,6 +140,46 @@ internal sealed partial class SteamCommunityGateway
             key, visibility, session, null);
     }
 
+    public Task<CommunityResult<CommunityDeleteReceipt>> DeleteItemAsync(
+        CommunityItemKey key, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromResult(CommunityResult<CommunityDeleteReceipt>.Canceled());
+        if (!TryCaptureSession(out SessionSnapshot session, out CommunityError error))
+            return Task.FromResult(CommunityResult<CommunityDeleteReceipt>.Failure(error));
+        if (!IsSupportedKey(key))
+            return Task.FromResult(Fail<CommunityDeleteReceipt>(CommunityErrorCode.InvalidContent,
+                "A valid Workshop item key is required for permanent deletion."));
+
+        SteamAPICall_t handle;
+        try
+        {
+            handle = SteamUGC.DeleteItem(new PublishedFileId_t(key.RemoteItemId));
+        }
+        catch (Exception exception)
+        {
+            return Task.FromResult(Unknown<CommunityDeleteReceipt>(
+                "Steam may have received the delete request but did not return a callback handle: "
+                + exception.Message));
+        }
+
+        return StartCall<DeleteItemResult_t, CommunityDeleteReceipt>(handle, session, true,
+            callback =>
+            {
+                ulong returnedId = callback.m_nPublishedFileId.m_PublishedFileId;
+                if (returnedId != key.RemoteItemId)
+                    return Unknown<CommunityDeleteReceipt>(
+                        "Steam returned a delete callback for a different Workshop item.");
+                if (callback.m_eResult == EResult.k_EResultOK)
+                    return CommunityResult<CommunityDeleteReceipt>.Success(
+                        new CommunityDeleteReceipt(key));
+                if (callback.m_eResult == EResult.k_EResultFileNotFound)
+                    return CommunityResult<CommunityDeleteReceipt>.Success(
+                        new CommunityDeleteReceipt(key, wasAlreadyAbsent: true));
+                return FailureFromSteam<CommunityDeleteReceipt>(callback.m_eResult, remoteMutation: true);
+            }, null);
+    }
+
     private Task<CommunityResult<CommunityRemoteItemState>> SubmitStartedUpdateAsync(
         SteamAPICall_t handle, CommunityItemKey key, CommunityVisibility visibility,
         SessionSnapshot session, string temporaryDirectory)

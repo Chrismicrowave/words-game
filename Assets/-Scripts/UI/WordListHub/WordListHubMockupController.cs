@@ -40,6 +40,23 @@ namespace Words.UiMockups.WordListHub
             InProgress
         }
 
+        private sealed class WorkshopManagementRow
+        {
+            public string RemoteItemId { get; }
+            public string LocalListId { get; }
+            public string PendingDeleteRemoteItemId { get; }
+            public bool IsActive { get; }
+
+            public WorkshopManagementRow(string remoteItemId, string localListId,
+                string pendingDeleteRemoteItemId, bool isActive)
+            {
+                RemoteItemId = remoteItemId ?? string.Empty;
+                LocalListId = localListId ?? string.Empty;
+                PendingDeleteRemoteItemId = pendingDeleteRemoteItemId ?? string.Empty;
+                IsActive = isActive;
+            }
+        }
+
         [SerializeField] private TMP_FontAsset primaryFont;
         [SerializeField] private TMP_FontAsset cjkFont;
         [SerializeField] private Sprite standardSprite;
@@ -102,6 +119,9 @@ namespace Words.UiMockups.WordListHub
         private string communityNavigationBaseLabel;
         private AchievementFilter achievementFilter = AchievementFilter.All;
         private string selectedListId;
+        private string selectedWorkshopManagementItemId;
+        private string pendingDeleteWorkshopItemId;
+        private List<WorkshopManagementRow> workshopManagementItems = new List<WorkshopManagementRow>();
         private string selectedChallengeId;
         private string selectedDiscoveryId;
         private string selectedCommunityContentHash = string.Empty;
@@ -1579,6 +1599,14 @@ namespace Words.UiMockups.WordListHub
         private void SelectLibraryItem(string mockId)
         {
             selectedListId = mockId;
+            selectedWorkshopManagementItemId = null;
+            RefreshLibraryPage();
+        }
+
+        private void SelectWorkshopManagementItem(string remoteItemId)
+        {
+            selectedListId = null;
+            selectedWorkshopManagementItemId = remoteItemId;
             RefreshLibraryPage();
         }
 
@@ -1935,22 +1963,6 @@ namespace Words.UiMockups.WordListHub
             RefreshLibraryPage();
         }
 
-        private void Unpublish(string mockId)
-        {
-            MockupActionResult result = backend.TryUnpublish(mockId);
-            if (result.Succeeded && result.List != null)
-            {
-                selectedListId = result.List.Id;
-                ClearFiltersThatHide(result.List);
-                ShowActionFeedback("Returned this list to My Lists in mock data; its previous community identity is no longer attached.");
-            }
-            else
-            {
-                ShowActionFeedback(result.Message + " (mock action; no live service was contacted.)", true);
-            }
-            RefreshLibraryPage();
-        }
-
         private void TogglePublication(string mockId)
         {
             if (productionMode
@@ -1960,6 +1972,12 @@ namespace Words.UiMockups.WordListHub
             MockupWordList item = backend.FindById(mockId);
             if (item == null || item.IsReadOnly || item.IsChallenge)
                 return;
+
+            if (item.HasPublishedBinding && !productionMode)
+            {
+                ShowActionFeedback("This mock publication has no live Workshop item to manage.", true);
+                return;
+            }
 
             if (productionMode)
             {
@@ -1974,6 +1992,15 @@ namespace Words.UiMockups.WordListHub
                         && string.Equals(candidate.LocalListId, mockId, StringComparison.Ordinal));
                 bool hasRemoteItem = publication != null
                     && !string.IsNullOrWhiteSpace(publication.RemoteItemId);
+                string knownRemoteItemId = hasRemoteItem ? publication.RemoteItemId : item.RemoteItemId;
+                bool hasKnownRemoteItemId = ulong.TryParse(knownRemoteItemId,
+                    NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsedRemoteItemId)
+                    && parsedRemoteItemId != 0;
+                if (item.HasPublishedBinding && !hasKnownRemoteItemId)
+                {
+                    ShowActionFeedback("The Workshop item ID is unavailable. The existing binding was preserved.", true);
+                    return;
+                }
                 bool needsStatusRefresh = hasRemoteItem
                     && (publication.State == MockupCommunityPublicationState.NeedsAgreement
                         || publication.State == MockupCommunityPublicationState.Created
@@ -1998,21 +2025,7 @@ namespace Words.UiMockups.WordListHub
                     || item.PublicationStatus == MockupPublicationStatus.Published
                     || publication != null && publication.State == MockupCommunityPublicationState.Published;
                 if (isPublished)
-                {
-                    if (!communityAsync.IsRemoteAuthenticated)
-                    {
-                        ShowActionFeedback("Sign in to the Steam account that owns this Workshop item to make it private.", true);
-                        return;
-                    }
-
-                    ObserveCommunityAction(async token =>
-                    {
-                        MockupCommunityPublicationResult result = await communityAsync.UnpublishAsync(mockId, token);
-                        return new MockupActionResult(result != null && result.Succeeded,
-                            result != null ? result.Message : "Workshop status is unavailable.");
-                    }, "Workshop item made private.", _ => RefreshLibraryPage());
                     return;
-                }
 
                 if (communityAsync.IsLocalListPublicationLocked(mockId))
                 {
@@ -2042,9 +2055,7 @@ namespace Words.UiMockups.WordListHub
                 return;
             }
 
-            if (item.HasPublishedBinding)
-                Unpublish(mockId);
-            else
+            if (!item.HasPublishedBinding)
                 PublishList(mockId);
         }
 
@@ -2166,11 +2177,13 @@ namespace Words.UiMockups.WordListHub
             if (item == null)
                 return;
 
+            pendingDeleteWorkshopItemId = null;
+
             bool publicationIsActive = item.IsPubliclyVisible
                 || item.PublicationStatus == MockupPublicationStatus.Published;
             if (publicationIsActive)
             {
-                ShowActionFeedback("Unpublish this list before deleting its local copy. No remote action was taken.", true);
+                ShowActionFeedback("Permanently delete the Workshop upload before deleting its local copy. No remote action was taken.", true);
                 RefreshLibraryPage();
                 return;
             }
@@ -2187,9 +2200,60 @@ namespace Words.UiMockups.WordListHub
                 "Cancel", sceneBindings.modal.deleteList);
         }
 
+        private void RequestDeleteWorkshopItem(string remoteItemId, string localListId)
+        {
+            if (!productionMode || communityAsync == null)
+            {
+                ShowActionFeedback("Steam Workshop deletion is unavailable.", true);
+                return;
+            }
+            if (!IsCommunityUnlockedForActions())
+            {
+                ShowActionFeedback("Community must be unlocked to manage Workshop uploads.", true);
+                return;
+            }
+            if (!ulong.TryParse(remoteItemId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsedId)
+                || parsedId == 0)
+            {
+                ShowActionFeedback("The Workshop item ID is invalid.", true);
+                return;
+            }
+            if (!communityAsync.IsRemoteAuthenticated)
+            {
+                ShowActionFeedback("Sign in to the Steam account that owns this Workshop item to delete it.", true);
+                return;
+            }
+
+            string normalizedId = parsedId.ToString(CultureInfo.InvariantCulture);
+            MockupCommunityPublicationInfo publication = communityAsync.Publications?.FirstOrDefault(candidate =>
+                candidate != null && string.Equals(candidate.LocalListId, localListId, StringComparison.Ordinal));
+            string pendingId = publication?.PendingDeleteRemoteItemId;
+            if (!string.IsNullOrEmpty(pendingId) && !string.Equals(pendingId, normalizedId, StringComparison.Ordinal))
+            {
+                ShowActionFeedback("Another Workshop deletion for this list is awaiting confirmation. Resolve item ID "
+                    + pendingId + " first.", true);
+                RefreshLibraryPage();
+                return;
+            }
+
+            pendingDeleteWorkshopItemId = normalizedId;
+            pendingDeleteListId = null;
+            pendingDeleteVisibleIndex = -1;
+            string confirmationMessage = string.Equals(pendingId, normalizedId, StringComparison.Ordinal)
+                ? "Steam has not confirmed this deletion. Retry will target this same Workshop item ID: "
+                    + normalizedId + ". This action cannot be undone. Local lists and personal records are unchanged."
+                : "This permanently deletes Workshop item ID " + normalizedId
+                    + " from Steam. This action cannot be undone. Local lists and personal records are unchanged.";
+            ShowConfirmation("Permanently delete Workshop item?", confirmationMessage,
+                string.Equals(pendingId, normalizedId, StringComparison.Ordinal)
+                    ? "Retry permanent delete" : "Permanently delete",
+                "Cancel", sceneBindings.modal.deleteList);
+        }
+
         private void CancelDeleteList()
         {
             pendingDeleteListId = null;
+            pendingDeleteWorkshopItemId = null;
             pendingDeleteVisibleIndex = -1;
             CloseDialog();
             UpdateFooter();
@@ -2197,6 +2261,32 @@ namespace Words.UiMockups.WordListHub
 
         private void ConfirmDeleteList()
         {
+            if (!string.IsNullOrEmpty(pendingDeleteWorkshopItemId))
+            {
+                string remoteItemId = pendingDeleteWorkshopItemId;
+                pendingDeleteWorkshopItemId = null;
+                pendingDeleteListId = null;
+                pendingDeleteVisibleIndex = -1;
+                CloseDialog();
+                if (communityAsync == null)
+                {
+                    ShowActionFeedback("Steam Workshop deletion is unavailable.", true);
+                    return;
+                }
+
+                ObserveCommunityAction(
+                    token => communityAsync.DeletePublishedItemAsync(remoteItemId, token),
+                    "Workshop item permanently deleted.",
+                    succeeded =>
+                    {
+                        if (succeeded && string.Equals(selectedWorkshopManagementItemId,
+                            remoteItemId, StringComparison.Ordinal))
+                            selectedWorkshopManagementItemId = null;
+                        RefreshLibraryPage();
+                    });
+                return;
+            }
+
             if (string.IsNullOrEmpty(pendingDeleteListId))
                 return;
 
@@ -2766,6 +2856,7 @@ namespace Words.UiMockups.WordListHub
 
             IReadOnlyList<MockupWordList> queried = backend.QueryLibrary(query);
             List<MockupWordList> items = queried.ToList();
+            workshopManagementItems = BuildWorkshopManagementItems();
             PrepareManualTileContent(library.listContent);
             float availableWidth = GetTileViewportWidth(library.listScroll, library.listContent);
             lastLibraryTileViewportWidth = availableWidth;
@@ -2817,6 +2908,17 @@ namespace Words.UiMockups.WordListHub
                 }
             }
 
+            foreach (WorkshopManagementRow previousItem in workshopManagementItems)
+            {
+                string rowKey = WorkshopManagementRowKey(previousItem.RemoteItemId);
+                WordListHubLibraryRowView view = InstantiateLibraryRow(library, rowKey);
+                if (view == null)
+                    continue;
+                dynamicById[rowKey] = view;
+                UpdateWorkshopManagementRow(view, previousItem);
+                view.gameObject.SetActive(false);
+            }
+
             int siblingIndex = 0;
             float cursorY = 0f;
             foreach (MockupLibraryGroup group in Enum.GetValues(typeof(MockupLibraryGroup)))
@@ -2826,7 +2928,9 @@ namespace Words.UiMockups.WordListHub
                 if (header != null)
                 {
                     string arrow = collapsedGroups.Contains(group) ? "    >" : "    v";
-                    SetText(header.label, GroupLabel(group) + "  ·  " + groupItems.Count + arrow);
+                    int groupCount = groupItems.Count
+                        + (group == MockupLibraryGroup.MyPublished ? workshopManagementItems.Count : 0);
+                    SetText(header.label, GroupLabel(group) + "  ·  " + groupCount + arrow);
                     if (header.button != null)
                     {
                         header.button.gameObject.SetActive(true);
@@ -2864,6 +2968,21 @@ namespace Words.UiMockups.WordListHub
                     }
                 }
 
+                if (group == MockupLibraryGroup.MyPublished)
+                {
+                    foreach (WorkshopManagementRow previousItem in workshopManagementItems)
+                    {
+                        string rowKey = WorkshopManagementRowKey(previousItem.RemoteItemId);
+                        if (!dynamicById.TryGetValue(rowKey, out WordListHubLibraryRowView previousView)
+                            || previousView == null)
+                            continue;
+                        previousView.gameObject.SetActive(true);
+                        previousView.transform.SetSiblingIndex(siblingIndex++);
+                        if (previousView.transform is RectTransform previousRect)
+                            groupTiles.Add(previousRect);
+                    }
+                }
+
                 cursorY += LayoutTileGrid(groupTiles, availableWidth, cursorY);
                 if (groupTiles.Count > 0)
                     cursorY += WordListHubTileGridMetrics.Gap;
@@ -2873,7 +2992,7 @@ namespace Words.UiMockups.WordListHub
             if (library.emptyNotice != null)
             {
                 library.emptyNotice.text = "No lists match these filters.";
-                library.emptyNotice.gameObject.SetActive(items.Count == 0);
+                library.emptyNotice.gameObject.SetActive(items.Count == 0 && workshopManagementItems.Count == 0);
             }
 
             UpdateLibraryDetail(items);
@@ -3006,6 +3125,97 @@ namespace Words.UiMockups.WordListHub
             return view;
         }
 
+        private List<WorkshopManagementRow> BuildWorkshopManagementItems()
+        {
+            var rows = new List<WorkshopManagementRow>();
+            if (!productionMode || communityAsync == null
+                || (query.View != MockupLibraryView.All && query.View != MockupLibraryView.MyPublished))
+                return rows;
+
+            string search = query.SearchText?.Trim();
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            IReadOnlyList<MockupCommunityPublicationInfo> publications = communityAsync.Publications;
+            if (publications == null)
+                return rows;
+
+            foreach (MockupCommunityPublicationInfo publication in publications)
+            {
+                if (publication == null)
+                    continue;
+
+                bool localListExists = !string.IsNullOrWhiteSpace(publication.LocalListId)
+                    && backend.FindById(publication.LocalListId) != null;
+                if (!localListExists && !string.IsNullOrWhiteSpace(publication.RemoteItemId)
+                    && (publication.State == MockupCommunityPublicationState.Published
+                        || string.Equals(publication.PendingDeleteRemoteItemId,
+                            publication.RemoteItemId, StringComparison.Ordinal))
+                    && ulong.TryParse(publication.RemoteItemId, NumberStyles.None,
+                        CultureInfo.InvariantCulture, out ulong activeId) && activeId != 0)
+                {
+                    string activeRemoteItemId = activeId.ToString(CultureInfo.InvariantCulture);
+                    if (seenIds.Add(activeRemoteItemId)
+                        && (string.IsNullOrEmpty(search) || Contains(activeRemoteItemId, search)))
+                        rows.Add(new WorkshopManagementRow(activeRemoteItemId,
+                            publication.LocalListId, publication.PendingDeleteRemoteItemId, true));
+                }
+
+                if (publication.PreviousRemoteItemIds == null)
+                    continue;
+                foreach (string candidate in publication.PreviousRemoteItemIds)
+                {
+                    if (!ulong.TryParse(candidate, NumberStyles.None, CultureInfo.InvariantCulture, out ulong id)
+                        || id == 0)
+                        continue;
+                    string remoteItemId = id.ToString(CultureInfo.InvariantCulture);
+                    if (!seenIds.Add(remoteItemId)
+                        || (!string.IsNullOrEmpty(search) && !Contains(remoteItemId, search)))
+                        continue;
+                    rows.Add(new WorkshopManagementRow(remoteItemId,
+                        publication.LocalListId, publication.PendingDeleteRemoteItemId, false));
+                }
+            }
+
+            return rows.OrderBy(row => row.RemoteItemId, StringComparer.Ordinal).ToList();
+        }
+
+        private static string WorkshopManagementRowKey(string remoteItemId) =>
+            "workshop-management:" + (remoteItemId ?? string.Empty);
+
+        private void UpdateWorkshopManagementRow(
+            WordListHubLibraryRowView view, WorkshopManagementRow previousItem)
+        {
+            if (view == null || previousItem == null)
+                return;
+
+            string id = previousItem.RemoteItemId;
+            view.itemId = WorkshopManagementRowKey(id);
+            SetText(view.favoriteMark, string.Empty);
+            SetText(view.bestTime, string.Empty);
+            bool deletionPending = string.Equals(previousItem.PendingDeleteRemoteItemId,
+                id, StringComparison.Ordinal);
+            SetText(view.title, previousItem.IsActive ? "Active Workshop upload" : "Previous Workshop upload");
+            string status = deletionPending ? "Deletion pending"
+                : previousItem.IsActive ? "Active" : "Previously withdrawn";
+            SetText(view.metadata, status
+                + "  ·  Item ID " + id);
+            SetText(view.recordStars, string.Empty);
+            SetText(view.badge, deletionPending ? "DELETE PENDING"
+                : previousItem.IsActive ? "ACTIVE" : "PREVIOUS");
+            if (view.badgeRoot != null)
+                view.badgeRoot.SetActive(true);
+            BindButton(view.button, () => SelectWorkshopManagementItem(id));
+            if (view.favoriteButton != null)
+                view.favoriteButton.gameObject.SetActive(false);
+            ConfigureLibraryTile(view.gameObject, view.button, view.selectedVisual,
+                view.favoriteButton, view.favoriteMark, view.title,
+                view.metadata, view.recordStars, view.bestTime,
+                view.badgeRoot, view.badge,
+                TileSizeForWidth(lastLibraryTileViewportWidth > 0f
+                    ? lastLibraryTileViewportWidth : WordListHubTileGridMetrics.PreferredTileSize));
+            if (view.favoriteButton != null)
+                view.favoriteButton.gameObject.SetActive(false);
+        }
+
         private void UpdateLibraryRow(WordListHubSceneBindings.LibraryRowBinding binding, MockupWordList item)
         {
             SetText(binding.favoriteMark, item.IsFavorite ? "★" : "☆");
@@ -3075,13 +3285,85 @@ namespace Words.UiMockups.WordListHub
             foreach (KeyValuePair<string, WordListHubLibraryRowView> pair in dynamicRows)
             {
                 if (pair.Value != null)
-                    SetSelectedVisual(pair.Value.selectedVisual, pair.Key == selectedListId);
+                    SetSelectedVisual(pair.Value.selectedVisual,
+                        pair.Key == selectedListId
+                        || (!string.IsNullOrEmpty(selectedWorkshopManagementItemId)
+                            && pair.Key == WorkshopManagementRowKey(selectedWorkshopManagementItemId)));
             }
+        }
+
+        private void UpdateWorkshopManagementDetail(
+            WordListHubSceneBindings.LibraryPageBinding library,
+            WorkshopManagementRow previousItem)
+        {
+            SetText(library.detailTitle, previousItem.IsActive
+                ? "Active Workshop upload" : "Previous Workshop upload");
+            SetText(library.detailDescription,
+                previousItem.IsActive
+                    ? "This upload is active on the Workshop. Permanently deleting it cannot be undone."
+                    : "This item was previously withdrawn from the Workshop. Permanently deleting it cannot be undone.");
+            SetText(library.detailMetadata, "WORKSHOP ITEM ID  ·  " + previousItem.RemoteItemId);
+            SetText(library.detailWordsLabel, "WORKSHOP ITEM");
+            SetText(library.detailWords, "No local My List is attached to this Workshop upload.");
+            if (libraryRubyWordsView != null)
+                libraryRubyWordsView.SetWords(Array.Empty<string>());
+            SetText(library.detailStatus, string.Empty);
+
+            SetLibraryAction(library.delete, null, false, null);
+            SetLibraryAction(library.play, null, false, null);
+            SetLibraryAction(library.edit, null, false, null);
+            SetLibraryAction(library.copyEditWords, null, false, null);
+            bool deletionPending = string.Equals(previousItem.PendingDeleteRemoteItemId,
+                previousItem.RemoteItemId, StringComparison.Ordinal);
+            bool anotherDeletePending = !string.IsNullOrEmpty(previousItem.PendingDeleteRemoteItemId)
+                && !deletionPending;
+            bool communityUnlockedForActions = IsCommunityUnlockedForActions();
+            SetText(library.detailStatus, deletionPending
+                ? "Deletion is not confirmed. Retry will target this exact item ID."
+                : anotherDeletePending
+                    ? "Another deletion for this list is awaiting confirmation: "
+                        + previousItem.PendingDeleteRemoteItemId
+                    : communityUnlockedForActions ? string.Empty
+                        : "Community is locked. Workshop management actions are unavailable.");
+            bool canDelete = communityUnlockedForActions && !anotherDeletePending;
+            SetLibraryAction(library.publish,
+                anotherDeletePending || !communityUnlockedForActions ? null
+                    : deletionPending ? "Retry permanent delete" : "Permanently delete Workshop item",
+                canDelete,
+                anotherDeletePending || !communityUnlockedForActions ? null
+                    : (UnityAction)(() => RequestDeleteWorkshopItem(
+                        previousItem.RemoteItemId, previousItem.LocalListId)));
+            SetLibraryAction(library.unpublish, null, false, null);
+            SetLibraryAction(library.exportList, null, false, null);
+        }
+
+        private bool IsCommunityUnlockedForActions()
+        {
+            return backend != null
+                && backend.GetPageAccess(WordListHubPage.Community)?.IsUnlocked == true;
+        }
+
+        private static bool IsValidWorkshopItemId(string remoteItemId)
+        {
+            return ulong.TryParse(remoteItemId, NumberStyles.None,
+                CultureInfo.InvariantCulture, out ulong itemId) && itemId != 0;
         }
 
         private void UpdateLibraryDetail(IReadOnlyList<MockupWordList> visibleItems)
         {
             WordListHubSceneBindings.LibraryPageBinding library = sceneBindings.library;
+            if (!string.IsNullOrEmpty(selectedWorkshopManagementItemId))
+            {
+                WorkshopManagementRow previousItem = workshopManagementItems.FirstOrDefault(candidate =>
+                    string.Equals(candidate.RemoteItemId, selectedWorkshopManagementItemId, StringComparison.Ordinal));
+                if (previousItem != null)
+                {
+                    UpdateWorkshopManagementDetail(library, previousItem);
+                    return;
+                }
+                selectedWorkshopManagementItemId = null;
+            }
+
             MockupWordList item = backend.FindById(selectedListId);
             if (item == null || !visibleItems.Any(candidate => candidate.Id == selectedListId))
             {
@@ -3154,7 +3436,11 @@ namespace Words.UiMockups.WordListHub
                     || publication.State == MockupCommunityPublicationState.NeedsAgreement);
             bool publicationLocked = productionMode && communityAsync != null
                 && communityAsync.IsLocalListPublicationLocked(item.Id);
-            SetText(library.detailStatus, !string.IsNullOrWhiteSpace(publication?.LastError) ? publication.LastError
+            string pendingDeleteId = publication?.PendingDeleteRemoteItemId;
+            bool hasPendingDelete = !string.IsNullOrWhiteSpace(pendingDeleteId);
+            SetText(library.detailStatus, hasPendingDelete
+                    ? "Workshop deletion is not confirmed for item ID " + pendingDeleteId + ". Select that exact item to retry."
+                    : !string.IsNullOrWhiteSpace(publication?.LastError) ? publication.LastError
                     : publicationLocked ? item.PublicationMessage : string.Empty);
             SetLibraryAction(library.delete, productionMode ? null : "Delete",
                 !item.IsReadOnly && !item.IsChallenge && !publicationIsActive
@@ -3185,21 +3471,40 @@ namespace Words.UiMockups.WordListHub
             SetLibraryAction(library.copyEditWords, productionMode ? null : "Copy", copyEditAction != null,
                 copyEditAction);
 
-            bool communityUnlockedForActions = backend != null
-                && backend.GetPageAccess(WordListHubPage.Community)?.IsUnlocked == true;
+            bool communityUnlockedForActions = IsCommunityUnlockedForActions();
             bool showPublish = communityUnlockedForActions
                 && item.Ownership == MockupOwnership.Owned
                 && !item.IsReadOnly && !item.IsChallenge;
-            SetLibraryAction(library.publish,
-                productionMode ? (needsStatusRefresh ? "Refresh status"
-                    : publicationIsActive ? "Unpublish" : "Publish")
-                    : (hasPublishedBinding ? "Unpublish" : "Publish"), showPublish,
-                showPublish ? (UnityAction)(() => TogglePublication(item.Id)) : null);
+            string activeRemoteItemId = publication != null && !string.IsNullOrWhiteSpace(publication.RemoteItemId)
+                ? publication.RemoteItemId : item.RemoteItemId;
+            bool hasUnidentifiedPublishedBinding = hasPublishedBinding
+                && !IsValidWorkshopItemId(activeRemoteItemId);
+            bool deletionPendingForActive = hasPendingDelete
+                && string.Equals(pendingDeleteId, activeRemoteItemId, StringComparison.Ordinal);
+            bool deletionPendingForOtherItem = hasPendingDelete && !deletionPendingForActive;
+            bool canDeletePublishedItem = showPublish && productionMode && publicationIsActive
+                && IsValidWorkshopItemId(activeRemoteItemId) && !deletionPendingForOtherItem;
+            bool canRefreshOrPublish = showPublish && !hasPendingDelete
+                && (productionMode
+                    ? !hasUnidentifiedPublishedBinding && (!publicationIsActive || needsStatusRefresh)
+                    : !hasPublishedBinding);
+            bool useDeleteAction = canDeletePublishedItem
+                && (!needsStatusRefresh || deletionPendingForActive);
+            bool showPrimaryWorkshopAction = useDeleteAction || canRefreshOrPublish;
+            string primaryWorkshopActionLabel = !showPrimaryWorkshopAction ? null
+                : useDeleteAction
+                    ? deletionPendingForActive ? "Retry permanent delete" : "Permanently delete Workshop item"
+                    : productionMode && needsStatusRefresh ? "Refresh status" : "Publish";
+            SetLibraryAction(library.publish, primaryWorkshopActionLabel, showPrimaryWorkshopAction,
+                useDeleteAction
+                    ? (UnityAction)(() => RequestDeleteWorkshopItem(activeRemoteItemId, item.Id))
+                    : canRefreshOrPublish ? (UnityAction)(() => TogglePublication(item.Id)) : null);
             if (library.publish != null && library.publish.button != null)
-                library.publish.button.interactable = showPublish;
-            bool canOpenAgreementPage = communityUnlockedForActions && productionMode && needsAgreementPage;
+                library.publish.button.interactable = showPrimaryWorkshopAction;
+            bool canOpenAgreementPage = communityUnlockedForActions && productionMode
+                && needsAgreementPage && !hasPendingDelete;
             SetLibraryAction(library.unpublish,
-                productionMode ? (canOpenAgreementPage ? "Open Workshop page" : null) : string.Empty,
+                productionMode && canOpenAgreementPage ? "Open Workshop page" : null,
                 canOpenAgreementPage,
                 canOpenAgreementPage
                     ? (UnityAction)(() => OpenSteamCommunityPage(publication.RemoteItemId,

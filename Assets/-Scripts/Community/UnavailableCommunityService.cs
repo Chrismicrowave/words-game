@@ -62,6 +62,8 @@ namespace Words.Community
             Result<CommunityPublication>(cancellationToken);
         public Task<CommunityResult<CommunityPublication>> UnpublishAsync(ulong remoteItemId,
             CancellationToken cancellationToken) => Result<CommunityPublication>(cancellationToken);
+        public Task<CommunityResult<CommunityPublication>> DeletePublishedItemAsync(ulong remoteItemId,
+            CancellationToken cancellationToken) => Result<CommunityPublication>(cancellationToken);
         public Task<CommunityResult<CommunityPublication>> ReconcilePublicationAsync(string localListId,
             CancellationToken cancellationToken) => Result<CommunityPublication>(cancellationToken);
 

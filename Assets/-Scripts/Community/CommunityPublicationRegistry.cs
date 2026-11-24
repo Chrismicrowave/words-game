@@ -24,6 +24,7 @@ namespace Words.Community
         public string publicationFingerprint;
         public string activeRemoteItemId;
         public List<string> previousRemoteItemIds = new List<string>();
+        public string pendingDeleteRemoteItemId;
         public int status;
         public bool needsLegalAgreement;
         public int recoveryFromStatus;
@@ -41,6 +42,8 @@ namespace Words.Community
         private const int MaxLocalListIdLength = 256;
         private static readonly ConcurrentDictionary<string, object> PathLocks =
             new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, byte> ActiveDeleteOperations =
+            new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         private readonly object sync;
         private readonly string filePath;
         private CommunityPublicationRegistryDocument document;
@@ -82,6 +85,13 @@ namespace Words.Community
             }
         }
 
+        public IDisposable TryAcquireDeleteOperationLock(string localListId)
+        {
+            if (!IsValidLocalListId(localListId)) return null;
+            string key = filePath + "\n" + localListId;
+            return ActiveDeleteOperations.TryAdd(key, 0) ? new DeleteOperationLease(key) : null;
+        }
+
         public bool TryGetPublicationLock(string localListId, out bool isLocked, out CommunityError error)
         {
             lock (sync)
@@ -110,6 +120,7 @@ namespace Words.Community
 
                 CommunityPublicationStatus status = (CommunityPublicationStatus)record.status;
                 isLocked = IsValidRemoteId(record.activeRemoteItemId)
+                    || IsValidRemoteId(record.pendingDeleteRemoteItemId)
                     || status == CommunityPublicationStatus.Creating
                     || status == CommunityPublicationStatus.NeedsAgreement
                     || status == CommunityPublicationStatus.Created
@@ -133,7 +144,8 @@ namespace Words.Community
                     return Failure(CommunityErrorCode.InvalidContent,
                         "A local list ID, content hash, publication fingerprint, and operation ID are required.");
                 CommunityPublicationRegistryRecord record = Find(localListId);
-                if (record != null && (record.status == (int)CommunityPublicationStatus.Creating
+                if (record != null && (IsValidRemoteId(record.pendingDeleteRemoteItemId)
+                    || record.status == (int)CommunityPublicationStatus.Creating
                     || record.status == (int)CommunityPublicationStatus.Submitting
                     || record.status == (int)CommunityPublicationStatus.Unpublishing
                     || record.status == (int)CommunityPublicationStatus.RecoveryRequired))
@@ -347,6 +359,132 @@ namespace Words.Community
             });
         }
 
+        public CommunityResult<CommunityPublication> BeginDelete(ulong remoteItemId, string operationId)
+        {
+            lock (sync)
+            {
+                if (!ReloadBeforeMutation()) return StorageFailure<CommunityPublication>(loadError.Message, operationId);
+                if (loadError != null) return StorageFailure<CommunityPublication>(loadError.Message, operationId);
+                if (remoteItemId == 0 || string.IsNullOrWhiteSpace(operationId))
+                    return Failure(CommunityErrorCode.InvalidContent, "A remote item ID and operation ID are required.", operationId);
+
+                string remoteId = remoteItemId.ToString(CultureInfo.InvariantCulture);
+                List<CommunityPublicationRegistryRecord> matches = document.publications
+                    .Where(record => record != null
+                        && (string.Equals(record.activeRemoteItemId, remoteId, StringComparison.Ordinal)
+                            || (record.previousRemoteItemIds ?? new List<string>()).Contains(remoteId)))
+                    .ToList();
+                if (matches.Count == 0)
+                    return Failure(CommunityErrorCode.NotFound,
+                        "The remote item is not recorded as a publication for this account.", operationId);
+                if (matches.Count != 1)
+                    return Failure(CommunityErrorCode.Conflict,
+                        "The remote item is linked to multiple local publication records; deletion was blocked.", operationId);
+
+                CommunityPublicationRegistryRecord current = matches[0];
+                if (IsValidRemoteId(current.pendingDeleteRemoteItemId))
+                {
+                    if (string.Equals(current.pendingDeleteRemoteItemId, remoteId, StringComparison.Ordinal))
+                        return CommunityResult<CommunityPublication>.RecoveryRequired(ToPublication(current),
+                            new CommunityError(CommunityErrorCode.RecoveryRequired,
+                                "A deletion for this item is already pending; reconcile it before retrying."),
+                            current.operationId);
+                    return Failure(CommunityErrorCode.Conflict,
+                        "Another remote item deletion is already pending for this publication.", operationId);
+                }
+
+                CommunityPublicationStatus status = (CommunityPublicationStatus)current.status;
+                if (status == CommunityPublicationStatus.Creating
+                    || status == CommunityPublicationStatus.Submitting
+                    || status == CommunityPublicationStatus.Unpublishing
+                    || status == CommunityPublicationStatus.RecoveryRequired)
+                    return Failure(CommunityErrorCode.Conflict,
+                        "This publication has an operation that must be reconciled before deletion.", operationId);
+
+                bool isActive = string.Equals(current.activeRemoteItemId, remoteId, StringComparison.Ordinal);
+                bool isArchived = (current.previousRemoteItemIds ?? new List<string>()).Contains(remoteId);
+                if (!isActive && !isArchived)
+                    return Failure(CommunityErrorCode.NotFound,
+                        "The remote item is not recorded as a publication for this account.", operationId);
+
+                CommunityPublicationRegistryDocument next = CloneDocument();
+                CommunityPublicationRegistryRecord record = FindIn(next, current.localListId);
+                record.pendingDeleteRemoteItemId = remoteId;
+                record.recoveryFromStatus = record.status;
+                record.status = (int)CommunityPublicationStatus.RecoveryRequired;
+                record.operationId = operationId;
+                record.lastError = "Permanent deletion is pending; reconcile before retrying.";
+                if (!TryPersist(next))
+                    return StorageFailure<CommunityPublication>(
+                        "The delete intent could not be written to the publication journal.", operationId);
+                return CommunityResult<CommunityPublication>.Success(ToPublication(record), operationId);
+            }
+        }
+
+        public CommunityResult<CommunityPublication> MarkDeleteFailed(string localListId,
+            string operationId, ulong remoteItemId, string message)
+        {
+            return Change(localListId, operationId, record =>
+            {
+                if (record.status != (int)CommunityPublicationStatus.RecoveryRequired
+                    || !string.Equals(record.pendingDeleteRemoteItemId,
+                        remoteItemId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                    return "The failed delete result does not match the pending remote item.";
+                record.status = record.recoveryFromStatus;
+                record.recoveryFromStatus = (int)CommunityPublicationStatus.Unpublished;
+                record.pendingDeleteRemoteItemId = string.Empty;
+                record.lastError = message ?? "The Workshop item could not be deleted.";
+                return null;
+            });
+        }
+
+        public CommunityResult<CommunityPublication> MarkDeleteUnknown(string localListId,
+            string operationId, ulong remoteItemId, string message)
+        {
+            return Change(localListId, operationId, record =>
+            {
+                if (record.status != (int)CommunityPublicationStatus.RecoveryRequired
+                    || !string.Equals(record.pendingDeleteRemoteItemId,
+                        remoteItemId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                    return "The unknown delete result does not match the pending remote item.";
+                record.lastError = message ?? "The remote delete outcome is unknown; reconcile before retrying.";
+                return null;
+            });
+        }
+
+        public CommunityResult<CommunityPublication> MarkDeleteSucceeded(string localListId,
+            string operationId, ulong remoteItemId)
+        {
+            return Change(localListId, operationId, record =>
+            {
+                string remoteId = remoteItemId.ToString(CultureInfo.InvariantCulture);
+                if (record.status != (int)CommunityPublicationStatus.RecoveryRequired
+                    || !string.Equals(record.pendingDeleteRemoteItemId, remoteId, StringComparison.Ordinal))
+                    return "The confirmed delete result does not match the pending remote item.";
+
+                bool removedActive = string.Equals(record.activeRemoteItemId, remoteId, StringComparison.Ordinal);
+                bool removedArchived = (record.previousRemoteItemIds ?? new List<string>()).Remove(remoteId);
+                if (!removedActive && !removedArchived)
+                    return "The pending remote item is no longer recorded for this publication.";
+
+                if (removedActive)
+                {
+                    record.activeRemoteItemId = string.Empty;
+                    record.status = (int)CommunityPublicationStatus.Unpublished;
+                    record.needsLegalAgreement = false;
+                    record.recoveryFromStatus = (int)CommunityPublicationStatus.Unpublished;
+                }
+                else
+                {
+                    record.status = record.recoveryFromStatus;
+                    record.recoveryFromStatus = (int)CommunityPublicationStatus.Unpublished;
+                }
+                record.pendingDeleteRemoteItemId = string.Empty;
+                record.lastError = string.Empty;
+                return null;
+            });
+        }
+
         public CommunityResult<CommunityPublication> ReconcileKnownRemote(string localListId,
             string operationId, CommunityItemKey key, ulong remoteOwnerAccountId,
             CommunityRemoteStatus remoteStatus, string remoteContentHash, string remoteTitle,
@@ -360,6 +498,10 @@ namespace Words.Community
                 CommunityPublicationRegistryRecord current = Find(localListId);
                 if (current == null) return Failure(CommunityErrorCode.NotFound, "No publication journal entry exists.", operationId);
                 CommunityPublication currentView = ToPublication(current);
+                if (IsValidRemoteId(current.pendingDeleteRemoteItemId))
+                    return CommunityResult<CommunityPublication>.RecoveryRequired(currentView,
+                        new CommunityError(CommunityErrorCode.RecoveryRequired,
+                            "A permanent delete is pending and must be reconciled separately."), operationId);
                 if (key == null || key.ConsumerAppId != Scope.ConsumerAppId
                     || remoteOwnerAccountId == 0 || remoteOwnerAccountId != Scope.AccountId
                     || !string.Equals(current.activeRemoteItemId,
@@ -524,6 +666,7 @@ namespace Words.Community
                     || !seen.Add(record.localListId))
                     throw new InvalidDataException("The publication journal contains an invalid record.");
                 record.previousRemoteItemIds = record.previousRemoteItemIds ?? new List<string>();
+                record.pendingDeleteRemoteItemId = record.pendingDeleteRemoteItemId ?? string.Empty;
             }
         }
 
@@ -567,6 +710,7 @@ namespace Words.Community
                     activeRemoteItemId = item.activeRemoteItemId,
                     previousRemoteItemIds = item.previousRemoteItemIds != null
                         ? new List<string>(item.previousRemoteItemIds) : new List<string>(),
+                    pendingDeleteRemoteItemId = item.pendingDeleteRemoteItemId,
                     status = item.status,
                     needsLegalAgreement = item.needsLegalAgreement,
                     recoveryFromStatus = item.recoveryFromStatus,
@@ -587,10 +731,13 @@ namespace Words.Community
         {
             ulong? active = ulong.TryParse(record.activeRemoteItemId, NumberStyles.None,
                 CultureInfo.InvariantCulture, out ulong remoteId) && remoteId != 0 ? remoteId : (ulong?)null;
+            ulong? pendingDelete = ulong.TryParse(record.pendingDeleteRemoteItemId, NumberStyles.None,
+                CultureInfo.InvariantCulture, out ulong pendingDeleteId) && pendingDeleteId != 0
+                ? pendingDeleteId : (ulong?)null;
             return new CommunityPublication(record.localListId, active, ParseIds(record.previousRemoteItemIds),
                 (CommunityPublicationStatus)record.status, record.needsLegalAgreement, record.lastError,
                 record.contentHash, record.title, record.publicationFingerprint, record.operationId,
-                (CommunityPublicationStatus)record.recoveryFromStatus);
+                (CommunityPublicationStatus)record.recoveryFromStatus, pendingDelete);
         }
 
         private static List<ulong> ParseIds(IEnumerable<string> ids)
@@ -608,6 +755,20 @@ namespace Words.Community
 
         private static bool IsValidLocalListId(string id) => !string.IsNullOrWhiteSpace(id)
             && id.Length <= MaxLocalListIdLength && id.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+
+        private sealed class DeleteOperationLease : IDisposable
+        {
+            private string key;
+
+            public DeleteOperationLease(string key) => this.key = key;
+
+            public void Dispose()
+            {
+                string current = key;
+                key = null;
+                if (current != null) ActiveDeleteOperations.TryRemove(current, out _);
+            }
+        }
 
         private static bool IsSha256(string hash)
         {

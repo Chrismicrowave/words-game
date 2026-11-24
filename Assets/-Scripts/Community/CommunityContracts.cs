@@ -407,6 +407,7 @@ namespace Words.Community
         public string OperationId { get; }
         public ulong? ActiveRemoteItemId { get; }
         public IReadOnlyList<ulong> PreviousRemoteItemIds { get; }
+        public ulong? PendingDeleteRemoteItemId { get; }
         public CommunityPublicationStatus Status { get; }
         public CommunityPublicationStatus RecoveryFromStatus { get; }
         public bool NeedsLegalAgreement { get; }
@@ -416,7 +417,8 @@ namespace Words.Community
             IEnumerable<ulong> previousRemoteItemIds, CommunityPublicationStatus status,
             bool needsLegalAgreement = false, string lastError = null, string contentHash = null,
             string title = null, string publicationFingerprint = null, string operationId = null,
-            CommunityPublicationStatus recoveryFromStatus = CommunityPublicationStatus.Unpublished)
+            CommunityPublicationStatus recoveryFromStatus = CommunityPublicationStatus.Unpublished,
+            ulong? pendingDeleteRemoteItemId = null)
         {
             LocalListId = localListId ?? string.Empty;
             Title = title ?? string.Empty;
@@ -425,6 +427,7 @@ namespace Words.Community
             OperationId = operationId ?? string.Empty;
             ActiveRemoteItemId = activeRemoteItemId;
             PreviousRemoteItemIds = new List<ulong>(previousRemoteItemIds ?? Array.Empty<ulong>()).AsReadOnly();
+            PendingDeleteRemoteItemId = pendingDeleteRemoteItemId;
             Status = status;
             RecoveryFromStatus = recoveryFromStatus;
             NeedsLegalAgreement = needsLegalAgreement;
@@ -479,6 +482,8 @@ namespace Words.Community
         Task<CommunityResult<CommunityPublication>> SubmitPublicationAsync(string localListId,
             IProgress<CommunityTransferProgress> progress, CancellationToken cancellationToken);
         Task<CommunityResult<CommunityPublication>> UnpublishAsync(ulong remoteItemId,
+            CancellationToken cancellationToken);
+        Task<CommunityResult<CommunityPublication>> DeletePublishedItemAsync(ulong remoteItemId,
             CancellationToken cancellationToken);
         Task<CommunityResult<CommunityPublication>> ReconcilePublicationAsync(string localListId,
             CancellationToken cancellationToken);

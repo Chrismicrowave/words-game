@@ -222,6 +222,7 @@ namespace Words.UiMockups.WordListHub.Tests
             public Task<CommunityResult<CommunityCreateReceipt>> CreatePublicationAsync(uint consumerAppId, CancellationToken cancellationToken) => Unused<CommunityCreateReceipt>();
             public Task<CommunityResult<CommunityRemoteItemState>> SubmitPublicationAsync(CommunitySubmitRequest request, IProgress<CommunityTransferProgress> progress, CancellationToken cancellationToken) => Unused<CommunityRemoteItemState>();
             public Task<CommunityResult<CommunityRemoteItemState>> SetVisibilityAsync(CommunityItemKey key, CommunityVisibility visibility, CancellationToken cancellationToken) => Unused<CommunityRemoteItemState>();
+            public Task<CommunityResult<CommunityDeleteReceipt>> DeleteItemAsync(CommunityItemKey key, CancellationToken cancellationToken) => Unused<CommunityDeleteReceipt>();
         }
     }
 }
