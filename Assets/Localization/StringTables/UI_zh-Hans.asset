@@ -59,7 +59,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 741335046
-    m_Localized: "\u81EA\u5B9A\u4E49"
+    m_Localized: 外观
     m_Metadata:
       m_Items: []
   - m_Id: 741335047
@@ -234,6 +234,128 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 2525605609332736
     m_Localized: "\u6D41\u884C"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517476937728
+    m_Localized: "\u5220\u9664\n\u73A9\u5BB6\u6570\u636E"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657984
+    m_Localized: "\u5220\u9664\u73A9\u5BB6\u6570\u636E\uFF1F"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657985
+    m_Localized: "\u5C06\u5220\u9664\u672C\u673A\u5171\u4EAB\u7684\u73A9\u5BB6\u540D\u3001\u6311\u6218\u8FDB\u5EA6\u548C\u672C\u5730\u8BCD\u8868\u8BB0\u5F55\uFF0C\u4EE5\u53CA\u6240\u6709\u81EA\u5EFA\u548C\u5BFC\u5165\u7684\u8BCD\u8868\u3002\u5220\u9664\u540E\u65E0\u6CD5\u5728\u6E38\u620F\u5185\u6062\u590D\u3002\u8BBE\u7F6E\u3001Steam
+      \u793E\u533A\u8BB0\u5F55\u548C\u5DE5\u574A\u4E0B\u8F7D\u5C06\u4FDD\u7559\u3002"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657986
+    m_Localized: "\u5F53\u524D\u65E0\u6CD5\u5220\u9664\uFF0C\u672A\u66F4\u6539\u4EFB\u4F55\u6570\u636E\u3002"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657987
+    m_Localized: "\u5220\u9664\u5931\u8D25\uFF0C\u539F\u6570\u636E\u5DF2\u6062\u590D\u3002\u4F60\u53EF\u4EE5\u91CD\u8BD5\u6216\u53D6\u6D88\u3002"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657988
+    m_Localized: "\u6062\u590D\u672A\u80FD\u5B8C\u6210\uFF0C\u6E38\u620F\u6B63\u5728\u91CD\u542F\u3002\u8BF7\u5148\u68C0\u67E5\u672C\u5730\u5B58\u6863\u3002"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657989
+    m_Localized: "\u73A9\u5BB6\u6570\u636E\u5DF2\u5220\u9664\uFF0C\u6B63\u5728\u91CD\u542F\u2026"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657990
+    m_Localized: "\u73A9\u5BB6\u6570\u636E\u5DF2\u5220\u9664\u3002\u65E0\u6CD5\u786E\u8BA4\u5F53\u524D
+      Steam \u8D26\u53F7\uFF0C\u56E0\u6B64\u4FDD\u7559\u4E86\u8BE5\u8D26\u53F7\u7684\u672C\u5730\u6210\u5C31\u3002\u6B63\u5728\u91CD\u542F\u2026"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658001
+    m_Localized: 界面配色
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658002
+    m_Localized: 键盘皮肤
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658003
+    m_Localized: 雾蓝
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658004
+    m_Localized: 薄荷
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658005
+    m_Localized: 米白
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658006
+    m_Localized: 玫瑰
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658007
+    m_Localized: 鼠尾草
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658008
+    m_Localized: 丁香
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658009
+    m_Localized: 石墨
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658020
+    m_Localized: 配色
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658021
+    m_Localized: 背景
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658022
+    m_Localized: 滚动方式
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658023
+    m_Localized: 背景颜色
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658024
+    m_Localized: 大字
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658025
+    m_Localized: 小字
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658026
+    m_Localized: 经典往返
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658027
+    m_Localized: 向左
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658028
+    m_Localized: 向右
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658029
+    m_Localized: 相向
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658030
+    m_Localized: 静止
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658031
+    m_Localized: 隐藏
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658040
+    m_Localized: 原版
     m_Metadata:
       m_Items: []
   references:

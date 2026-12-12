@@ -12,8 +12,18 @@ public class InputHandler : SingletonBehaviour<InputHandler>
     public event Action OnBackspacePressed;
     public event Action OnEnterPressed;
 
+    private Func<bool> debugKeyDownConsumer;
+
     private Keyboard keyboard;
     private bool _gameplayBlocked;
+    private bool _hubGameplayBlocked;
+    private readonly GameplayBlockerRegistry gameplayBlockers = new GameplayBlockerRegistry();
+    private readonly object legacyGameplayBlockOwner = new object();
+
+    public bool IsHubGameplayBlocked => _hubGameplayBlocked;
+    public bool IsGameplayBlocked => _gameplayBlocked;
+    public bool CanRunGameplayActions => !_gameplayBlocked && !_hubGameplayBlocked;
+    public bool HasSoleOwnedModalConfirmation => !_hubGameplayBlocked && gameplayBlockers.HasSoleConfirmationOwner;
 
     // Map New Input System Key enum to legacy KeyCode for WordEngine compatibility
     private readonly Dictionary<Key, KeyCode> keyToKeyCode = new Dictionary<Key, KeyCode>();
@@ -24,7 +34,34 @@ public class InputHandler : SingletonBehaviour<InputHandler>
         BuildKeyMap();
     }
 
-    public void SetGameplayBlocked(bool blocked) => _gameplayBlocked = blocked;
+    // Keep the bool overload for existing callers while making modal-owned gates independent.
+    public void SetGameplayBlocked(bool blocked) => SetGameplayBlocked(legacyGameplayBlockOwner, blocked);
+
+    public void SetGameplayBlocked(object owner, bool blocked)
+    {
+        SetGameplayBlocked(owner, blocked, false);
+    }
+
+    public void SetGameplayBlocked(object owner, bool blocked, bool allowsOwnedConfirmation)
+    {
+        gameplayBlockers.SetBlocked(owner, blocked, allowsOwnedConfirmation);
+        _gameplayBlocked = gameplayBlockers.IsBlocked;
+    }
+
+    public bool CanRunOwnedModalConfirmation(object owner)
+    {
+        return !_hubGameplayBlocked && gameplayBlockers.CanRunOwnedConfirmation(owner);
+    }
+
+    public void SetHubGameplayBlocked(bool blocked) => _hubGameplayBlocked = blocked;
+
+    public void RegisterDebugKeyDownConsumer(Func<bool> consumer) => debugKeyDownConsumer = consumer;
+
+    public void UnregisterDebugKeyDownConsumer(Func<bool> consumer)
+    {
+        if (debugKeyDownConsumer == consumer)
+            debugKeyDownConsumer = null;
+    }
 
     void BuildKeyMap()
     {
@@ -61,8 +98,25 @@ public class InputHandler : SingletonBehaviour<InputHandler>
         var selected = EventSystem.current?.currentSelectedGameObject;
         if (selected == null) return false;
         // Check for both TMP and legacy input fields
-        return selected.GetComponent<TMPro.TMP_InputField>() != null
-            || selected.GetComponent<UnityEngine.UI.InputField>() != null;
+        return selected.GetComponentInParent<TMPro.TMP_InputField>() != null
+            || selected.GetComponentInParent<UnityEngine.UI.InputField>() != null;
+    }
+
+    private static bool AnyKeyPressedThisFrame(Keyboard source)
+    {
+        foreach (KeyControl key in source.allKeys)
+            if (key.wasPressedThisFrame)
+                return true;
+        return false;
+    }
+
+    private bool TryConsumeDebugKeyDown(bool anyKeyPressedThisFrame)
+    {
+        if (!anyKeyPressedThisFrame || _gameplayBlocked || _hubGameplayBlocked || IsUIFocused()
+            || debugKeyDownConsumer == null)
+            return false;
+
+        return debugKeyDownConsumer();
     }
 
     void Update()
@@ -70,28 +124,38 @@ public class InputHandler : SingletonBehaviour<InputHandler>
         keyboard = Keyboard.current;
         if (keyboard == null || IsUIFocused()) return;
 
-        // Check backspace
-        if (keyboard.backspaceKey.wasPressedThisFrame)
+        if (TryConsumeDebugKeyDown(AnyKeyPressedThisFrame(keyboard)))
         {
-            // Clear UI selection so EventSystem doesn't also fire Submit on a button
-            if (EventSystem.current != null)
-                EventSystem.current.SetSelectedGameObject(null);
-            OnBackspacePressed?.Invoke();
+            return;
+        }
+
+        // Check backspace
+        if (!_hubGameplayBlocked && keyboard.backspaceKey.wasPressedThisFrame)
+        {
+            if (CanRunGameplayActions)
+            {
+                // Clear UI selection so EventSystem doesn't also fire Submit on a button
+                if (EventSystem.current != null)
+                    EventSystem.current.SetSelectedGameObject(null);
+                OnBackspacePressed?.Invoke();
+            }
             return;
         }
 
         // Check enter
-        if (keyboard.enterKey.wasPressedThisFrame)
+        if (!_hubGameplayBlocked && keyboard.enterKey.wasPressedThisFrame)
         {
-            // Clear UI selection so EventSystem doesn't also fire Submit on a button
-            if (EventSystem.current != null)
+            // Preserve UI Submit while a regular modal owns input, but keep the
+            // completion panel's own Enter action exclusive when it owns the gate.
+            if ((CanRunGameplayActions || HasSoleOwnedModalConfirmation)
+                && EventSystem.current != null)
                 EventSystem.current.SetSelectedGameObject(null);
             OnEnterPressed?.Invoke();
             return;
         }
 
         // Check all mapped keys for press and release
-        if (!_gameplayBlocked)
+        if (CanRunGameplayActions)
         {
             // Check presses first — alphabetical order meant C-release hid G-press
             // when both happened the same frame (C < G in dictionary).

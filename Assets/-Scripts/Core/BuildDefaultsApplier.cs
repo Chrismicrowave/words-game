@@ -79,6 +79,7 @@ public class BuildDefaultsApplier : MonoBehaviour
         SetInt(SettingsManager.KeyTimerPanelOn, defaultTimerPanel ? 1 : 0);
         SetInt(SettingsManager.KeyInfoPanelOn,  defaultInfoPanel  ? 1 : 0);
         SetStr(SettingsManager.KeyActiveTab,    defaultTab == DefaultTab.Daily ? "daily" : "mylist");
+        ApplyPlayerNameDefaultIfMissing(null, PlayerPrefs.HasKey, PlayerPrefs.SetString);
     }
 
     private void ApplyProfileDefaults(GameDefaultSettings defaults)
@@ -93,18 +94,28 @@ public class BuildDefaultsApplier : MonoBehaviour
         SetFloat(SettingsManager.KeyBGMVolume, defaults.bgmVolume);
         SetInt(SettingsManager.KeyShowPinyin, defaults.showPinyin ? 1 : 0);
         string language = string.IsNullOrWhiteSpace(defaults.uiLanguage) ? "en" : defaults.uiLanguage;
-        string playerName = string.IsNullOrWhiteSpace(defaults.playerName)
-            ? SettingsManager.DefaultPlayerName
-            : defaults.playerName;
         SetStr(SettingsManager.KeyUILanguage, language);
-        SetStr(SettingsManager.KeyPlayerName, playerName);
+        ApplyPlayerNameDefaultIfMissing(defaults, PlayerPrefs.HasKey, PlayerPrefs.SetString);
         SetInt(SettingsManager.KeyWordsPanelOn, defaults.wordsPanel ? 1 : 0);
         SetInt(SettingsManager.KeyTimerPanelOn, defaults.timerPanel ? 1 : 0);
         SetInt(SettingsManager.KeyInfoPanelOn, defaults.infoPanel ? 1 : 0);
         string initialTab = defaults.initialChallengeTab == InitialChallengeTab.Custom
             ? "Custom"
             : "Challenges";
-        SetStr("LevelPanel_LastTab", initialTab);
+        SetStr(SettingsManager.KeyLevelPanelLastTab, initialTab);
+    }
+
+    internal static void ApplyPlayerNameDefaultIfMissing(GameDefaultSettings defaults,
+        System.Func<string, bool> hasKey, System.Action<string, string> setString)
+    {
+        if (defaults == null || hasKey == null || setString == null
+            || hasKey(SettingsManager.KeyPlayerName))
+            return;
+
+        string playerName = string.IsNullOrWhiteSpace(defaults.playerName)
+            ? SettingsManager.DefaultPlayerName
+            : defaults.playerName;
+        setString(SettingsManager.KeyPlayerName, playerName);
     }
 
     private void SetInt(string key, int value)

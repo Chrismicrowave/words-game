@@ -229,6 +229,126 @@ MonoBehaviour:
 '
     m_Metadata:
       m_Items: []
+  - m_Id: 52567517476937728
+    m_Key: UI.Settings.DeletePlayerDataBtn
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657984
+    m_Key: UI.Settings.DeletePlayerData.Title
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657985
+    m_Key: UI.Settings.DeletePlayerData.Message
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657986
+    m_Key: UI.Settings.DeletePlayerData.Unavailable
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657987
+    m_Key: UI.Settings.DeletePlayerData.Failed
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657988
+    m_Key: UI.Settings.DeletePlayerData.RecoveryFailed
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657989
+    m_Key: UI.Settings.DeletePlayerData.Success
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657990
+    m_Key: UI.Settings.DeletePlayerData.ProfileSkipped
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658001
+    m_Key: UI.Settings.Appearance.Interface
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658002
+    m_Key: UI.Settings.Appearance.Keyboard
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658003
+    m_Key: UI.Settings.Appearance.blue
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658004
+    m_Key: UI.Settings.Appearance.mint
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658005
+    m_Key: UI.Settings.Appearance.linen
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658006
+    m_Key: UI.Settings.Appearance.rose
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658007
+    m_Key: UI.Settings.Appearance.sage
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658008
+    m_Key: UI.Settings.Appearance.lavender
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658009
+    m_Key: UI.Settings.Appearance.graphite
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658020
+    m_Key: UI.Settings.Appearance.Colors
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658021
+    m_Key: UI.Settings.Appearance.Backdrop
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658022
+    m_Key: UI.Settings.Appearance.Motion
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658023
+    m_Key: UI.Settings.Appearance.BackgroundColor
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658024
+    m_Key: UI.Settings.Appearance.LargeText
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658025
+    m_Key: UI.Settings.Appearance.SmallText
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658026
+    m_Key: UI.Settings.Appearance.Classic
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658027
+    m_Key: UI.Settings.Appearance.Left
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658028
+    m_Key: UI.Settings.Appearance.Right
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658029
+    m_Key: UI.Settings.Appearance.Counter
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658030
+    m_Key: UI.Settings.Appearance.Still
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658031
+    m_Key: UI.Settings.Appearance.Off
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658040
+    m_Key: UI.Settings.Appearance.original
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -35,7 +36,10 @@ public interface IGameResetFileOperations
     void MoveDirectory(string source, string destination);
     void WriteAllText(string path, string text);
     string ReadAllText(string path);
+    string[] GetFiles(string directory, string searchPattern);
+    string[] GetDirectories(string directory);
     void DeleteFile(string path);
+    void DeleteDirectory(string path);
 }
 
 [Serializable]
@@ -59,6 +63,15 @@ public sealed class GameResetPathSnapshot
 }
 
 [Serializable]
+public sealed class GameResetMetadataFileSnapshot
+{
+    public string originalPath;
+    public string backupPath;
+    public bool existed;
+    public string expectedHash;
+}
+
+[Serializable]
 public sealed class GameResetManifest
 {
     public int schemaVersion = 1;
@@ -66,6 +79,7 @@ public sealed class GameResetManifest
     public string targets;
     public List<GameResetPreferenceSnapshot> preferences = new List<GameResetPreferenceSnapshot>();
     public List<GameResetPathSnapshot> paths = new List<GameResetPathSnapshot>();
+    public List<GameResetMetadataFileSnapshot> metadataFiles = new List<GameResetMetadataFileSnapshot>();
 }
 
 public sealed class GameResetPlan
@@ -95,14 +109,37 @@ public sealed class GameResetPlan
             return copies.AsReadOnly();
         }
     }
+    public IReadOnlyList<GameResetMetadataFileSnapshot> MetadataFiles
+    {
+        get
+        {
+            var copies = new List<GameResetMetadataFileSnapshot>(metadataFiles.Count);
+            foreach (GameResetMetadataFileSnapshot item in metadataFiles)
+                copies.Add(new GameResetMetadataFileSnapshot
+                {
+                    originalPath = item.originalPath,
+                    backupPath = item.backupPath,
+                    existed = item.existed,
+                    expectedHash = item.expectedHash
+                });
+            return copies.AsReadOnly();
+        }
+    }
     public bool IsValid => string.IsNullOrEmpty(Error) && Targets != GameResetTargets.None;
 
     internal readonly List<GameResetPreferenceSnapshot> preferences = new List<GameResetPreferenceSnapshot>();
     internal readonly List<GameResetPathSnapshot> paths = new List<GameResetPathSnapshot>();
+    internal readonly List<GameResetMetadataFileSnapshot> metadataFiles = new List<GameResetMetadataFileSnapshot>();
+    internal readonly List<string> challengeProgressTracks = new List<string>();
     internal IGameResetPreferenceStore preferenceStore;
     internal IGameResetFileOperations fileOperations;
+    internal WordListLibraryService wordListLibraryService;
+    internal string challengeDirectory;
     internal string markerPath;
     internal string markerContent;
+    internal string currentAchievementProfileId;
+    internal bool isPlayerDataDeletionPlan;
+    internal bool localAchievementProfileSkipped;
 }
 
 public sealed class GameResetResult
@@ -113,6 +150,19 @@ public sealed class GameResetResult
     public string Message { get; internal set; }
     public string BackupDirectory { get; internal set; }
     public string RollbackError { get; internal set; }
+    public bool LocalAchievementProfileSkipped { get; internal set; }
+
+    public static GameResetResult CreateFailure(string message, bool rollbackSucceeded,
+        bool localAchievementProfileSkipped = false)
+    {
+        return new GameResetResult
+        {
+            Succeeded = false,
+            RollbackSucceeded = rollbackSucceeded,
+            Message = message,
+            LocalAchievementProfileSkipped = localAchievementProfileSkipped
+        };
+    }
 }
 
 public struct GameResetChallengeCounts
@@ -145,13 +195,70 @@ public static class GameDataResetService
         string persistentRoot,
         IGameResetPreferenceStore preferences,
         GameResetChallengeCounts challengeCounts,
-        IGameResetFileOperations fileOperations = null)
+        IGameResetFileOperations fileOperations = null,
+        WordListLibraryService wordListLibraryService = null,
+        string challengeDirectory = null)
+    {
+        return PreviewInternal(targets, persistentRoot, preferences, challengeCounts, fileOperations,
+            wordListLibraryService, challengeDirectory, null, false);
+    }
+
+    public static GameResetPlan PreviewPlayerDataDeletion(string currentAchievementProfileId)
+    {
+        return PreviewPlayerDataDeletion(currentAchievementProfileId, Application.persistentDataPath,
+            new UnityGameResetPreferenceStore(), GetKnownChallengeCounts(Application.streamingAssetsPath));
+    }
+
+    public static GameResetPlan PreviewPlayerDataDeletion(
+        string currentAchievementProfileId,
+        string persistentRoot,
+        IGameResetPreferenceStore preferences,
+        GameResetChallengeCounts challengeCounts,
+        IGameResetFileOperations fileOperations = null,
+        WordListLibraryService wordListLibraryService = null,
+        string challengeDirectory = null)
+    {
+        string normalizedProfileId = null;
+        if (!string.IsNullOrWhiteSpace(currentAchievementProfileId)
+            && !TryNormalizeAchievementProfileId(currentAchievementProfileId, out normalizedProfileId))
+        {
+            return new GameResetPlan
+            {
+                Targets = GameResetTargets.PlayerData,
+                Error = "The current local achievement profile id is invalid."
+            };
+        }
+
+        GameResetTargets targets = GameResetTargets.PlayerData;
+        if (!string.IsNullOrEmpty(normalizedProfileId))
+            targets |= GameResetTargets.CurrentLocalAchievementProfile;
+
+        return PreviewInternal(targets, persistentRoot, preferences, challengeCounts, fileOperations,
+            wordListLibraryService, challengeDirectory, normalizedProfileId, true);
+    }
+
+    private static GameResetPlan PreviewInternal(
+        GameResetTargets targets,
+        string persistentRoot,
+        IGameResetPreferenceStore preferences,
+        GameResetChallengeCounts challengeCounts,
+        IGameResetFileOperations fileOperations,
+        WordListLibraryService wordListLibraryService,
+        string challengeDirectory,
+        string currentAchievementProfileId,
+        bool isPlayerDataDeletionPlan)
     {
         var plan = new GameResetPlan
         {
             Targets = targets,
             preferenceStore = preferences,
-            fileOperations = fileOperations ?? SystemFiles
+            fileOperations = fileOperations ?? SystemFiles,
+            wordListLibraryService = wordListLibraryService,
+            challengeDirectory = challengeDirectory ?? LevelWordListProvider.GetChallengeDirectory(),
+            currentAchievementProfileId = currentAchievementProfileId,
+            isPlayerDataDeletionPlan = isPlayerDataDeletionPlan,
+            localAchievementProfileSkipped = isPlayerDataDeletionPlan
+                && string.IsNullOrEmpty(currentAchievementProfileId)
         };
 
         try
@@ -166,6 +273,7 @@ public static class GameDataResetService
             ValidateRoot(plan.PersistentRoot, plan.fileOperations);
             plan.BackupDirectory = CreateBackupDirectoryPath(plan.PersistentRoot);
             AddSelectedPreferences(plan, challengeCounts);
+            AddSelectiveLibraryMetadata(plan);
             AddSelectedPaths(plan);
             ValidatePlanPaths(plan);
         }
@@ -184,7 +292,39 @@ public static class GameDataResetService
 
     public static GameResetResult Execute(GameResetPlan plan)
     {
+        if (plan != null && plan.isPlayerDataDeletionPlan)
+            return Failure("Player data deletion plans must use ExecutePlayerDataDeletion.");
         return ExecuteCore(plan, null);
+    }
+
+    public static GameResetResult DeletePlayerData(string currentAchievementProfileId)
+    {
+        GameResetPlan plan = PreviewPlayerDataDeletion(currentAchievementProfileId);
+        return ExecutePlayerDataDeletion(plan, currentAchievementProfileId);
+    }
+
+    public static GameResetResult ExecutePlayerDataDeletion(
+        GameResetPlan plan,
+        string currentAchievementProfileId)
+    {
+        if (plan == null || !plan.isPlayerDataDeletionPlan)
+            return Failure("A player data deletion preview is required.");
+
+        string normalizedProfileId = null;
+        if (!string.IsNullOrWhiteSpace(currentAchievementProfileId)
+            && !TryNormalizeAchievementProfileId(currentAchievementProfileId, out normalizedProfileId))
+            return Failure("The current local achievement profile id is invalid.");
+
+        GameResetTargets expectedTargets = GameResetTargets.PlayerData;
+        if (!string.IsNullOrEmpty(normalizedProfileId))
+            expectedTargets |= GameResetTargets.CurrentLocalAchievementProfile;
+        if (plan.Targets != expectedTargets
+            || !string.Equals(plan.currentAchievementProfileId ?? "", normalizedProfileId ?? "", StringComparison.Ordinal))
+            return Failure("The active local achievement profile changed after preview. Preview again before deleting data.");
+
+        GameResetResult result = ExecuteCore(plan, null, true);
+        result.LocalAchievementProfileSkipped = plan.localAchievementProfileSkipped;
+        return result;
     }
 
     public static GameResetResult ApplyFirstRunReset(GameConfigProfile profile)
@@ -268,7 +408,10 @@ public static class GameDataResetService
         return new GameResetChallengeCounts(english, chinese);
     }
 
-    private static GameResetResult ExecuteCore(GameResetPlan plan, Action afterLocalMutations)
+    private static GameResetResult ExecuteCore(
+        GameResetPlan plan,
+        Action afterLocalMutations,
+        bool removeSuccessfulBackup = false)
     {
         if (plan == null)
             return Failure("No reset plan was supplied.");
@@ -277,6 +420,7 @@ public static class GameDataResetService
 
         var deletedPreferences = new List<GameResetPreferenceSnapshot>();
         bool backupCreated = false;
+        bool backupCleanupStarted = false;
         try
         {
             ValidatePlanPaths(plan);
@@ -301,7 +445,18 @@ public static class GameDataResetService
             foreach (GameResetPathSnapshot path in plan.paths)
                 if (path.existed)
                     manifest.paths.Add(new GameResetPathSnapshot { originalPath = path.originalPath, backupPath = path.backupPath, isDirectory = path.isDirectory, existed = true });
+            foreach (GameResetMetadataFileSnapshot file in plan.metadataFiles)
+                if (file.existed)
+                    manifest.metadataFiles.Add(new GameResetMetadataFileSnapshot
+                    {
+                        originalPath = file.originalPath,
+                        backupPath = file.backupPath,
+                        existed = true,
+                        expectedHash = file.expectedHash
+                    });
             plan.fileOperations.WriteAllText(Path.Combine(plan.BackupDirectory, "manifest.json"), JsonUtility.ToJson(manifest, true));
+
+            BackupSelectiveLibraryMetadata(plan);
 
             foreach (GameResetPathSnapshot path in plan.paths)
             {
@@ -324,17 +479,43 @@ public static class GameDataResetService
             }
             plan.preferenceStore.Save();
             afterLocalMutations?.Invoke();
+            ExecuteSelectiveLibraryMetadataReset(plan);
+            if (Includes(plan.Targets, GameResetTargets.WordListLibraryMetadata))
+                NotifyLibraryStateReset(plan);
+
+            if (removeSuccessfulBackup)
+            {
+                ValidateTransactionBackupTree(plan);
+                backupCleanupStarted = true;
+                DeleteTransactionBackupTree(plan, plan.BackupDirectory);
+            }
 
             return new GameResetResult
             {
                 Succeeded = true,
                 RollbackSucceeded = true,
-                Message = "Reset completed. A recoverable backup was created.",
-                BackupDirectory = plan.BackupDirectory
+                Message = removeSuccessfulBackup
+                    ? "Player data was deleted from active local storage."
+                    : "Reset completed. A recoverable backup was created.",
+                BackupDirectory = removeSuccessfulBackup ? null : plan.BackupDirectory,
+                LocalAchievementProfileSkipped = plan.localAchievementProfileSkipped
             };
         }
         catch (Exception exception)
         {
+            if (backupCleanupStarted)
+            {
+                return new GameResetResult
+                {
+                    Succeeded = false,
+                    RollbackSucceeded = false,
+                    Message = "Player data was removed from active storage, but its temporary transaction backup could not be fully removed: "
+                        + exception.GetType().Name + ": " + exception.Message,
+                    BackupDirectory = backupCreated ? plan.BackupDirectory : null,
+                    LocalAchievementProfileSkipped = plan.localAchievementProfileSkipped
+                };
+            }
+
             string rollbackError = Rollback(plan, deletedPreferences, plan.markerPath);
             return new GameResetResult
             {
@@ -342,7 +523,8 @@ public static class GameDataResetService
                 RollbackSucceeded = string.IsNullOrEmpty(rollbackError),
                 Message = "Reset failed: " + exception.GetType().Name + ": " + exception.Message,
                 BackupDirectory = backupCreated ? plan.BackupDirectory : null,
-                RollbackError = rollbackError
+                RollbackError = rollbackError,
+                LocalAchievementProfileSkipped = plan.localAchievementProfileSkipped
             };
         }
     }
@@ -400,6 +582,42 @@ public static class GameDataResetService
             catch (Exception exception) { errors.Add(path.originalPath + ": " + exception.Message); }
         }
 
+        if (plan.metadataFiles.Count > 0)
+        {
+            foreach (GameResetMetadataFileSnapshot file in plan.metadataFiles)
+            {
+                try
+                {
+                    if (file.existed)
+                    {
+                        if (!plan.fileOperations.FileExists(file.backupPath))
+                            continue;
+                        string parent = Path.GetDirectoryName(file.originalPath);
+                        if (!string.IsNullOrEmpty(parent))
+                            plan.fileOperations.CreateDirectory(parent);
+                        plan.fileOperations.WriteAllText(file.originalPath,
+                            plan.fileOperations.ReadAllText(file.backupPath));
+                    }
+                    else if (plan.fileOperations.FileExists(file.originalPath))
+                    {
+                        plan.fileOperations.DeleteFile(file.originalPath);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    errors.Add(file.originalPath + ": " + exception.Message);
+                }
+            }
+
+            try { NotifyLibraryStateReset(plan); }
+            catch (Exception exception) { errors.Add("Library metadata reload: " + exception.Message); }
+        }
+        else if (Includes(plan.Targets, GameResetTargets.WordListLibraryMetadata))
+        {
+            try { NotifyLibraryStateReset(plan); }
+            catch (Exception exception) { errors.Add("Library metadata reload: " + exception.Message); }
+        }
+
         return errors.Count == 0 ? "" : string.Join(" | ", errors);
     }
 
@@ -413,6 +631,12 @@ public static class GameDataResetService
             Pref(SettingsManager.KeyFullscreen, GameResetPreferenceKind.Int),
             Pref(SettingsManager.KeyResolution, GameResetPreferenceKind.Int));
         AddPreferenceGroup(plan, GameResetTargets.VisualEffects,
+            Pref(AppearanceSettings.InterfaceKey, GameResetPreferenceKind.String),
+            Pref(AppearanceSettings.KeyboardKey, GameResetPreferenceKind.String),
+            Pref(BackdropSettings.MotionKey, GameResetPreferenceKind.String),
+            Pref(BackdropSettings.ColorKey, GameResetPreferenceKind.String),
+            Pref(BackdropSettings.LargeKey, GameResetPreferenceKind.String),
+            Pref(BackdropSettings.SmallKey, GameResetPreferenceKind.String),
             Pref(SettingsManager.KeyCRTFilter, GameResetPreferenceKind.Int),
             Pref(SettingsManager.KeyScreenShake, GameResetPreferenceKind.Int));
         AddPreferenceGroup(plan, GameResetTargets.InputHints, Pref(SettingsManager.KeyActionPrompts, GameResetPreferenceKind.Int));
@@ -430,8 +654,12 @@ public static class GameDataResetService
             Pref("MyListPath", GameResetPreferenceKind.String));
         AddPreferenceGroup(plan, GameResetTargets.MyLists, Pref("MyListPath", GameResetPreferenceKind.String));
 
-        int englishMaxIndex = Math.Max(MinimumLegacyChallengeStarIndex, challengeCounts.englishCount - 1);
-        int chineseMaxIndex = Math.Max(MinimumLegacyChallengeStarIndex, challengeCounts.chineseCount - 1);
+        int englishUnlockedCount = ReadIntPreference(plan.preferenceStore, "ChallengeUnlockedCount_");
+        int chineseUnlockedCount = ReadIntPreference(plan.preferenceStore, "ChallengeUnlockedCount_cn_");
+        int englishMaxIndex = Math.Max(MinimumLegacyChallengeStarIndex,
+            Math.Max(challengeCounts.englishCount - 1, englishUnlockedCount - 1));
+        int chineseMaxIndex = Math.Max(MinimumLegacyChallengeStarIndex,
+            Math.Max(challengeCounts.chineseCount - 1, chineseUnlockedCount - 1));
         AddChallengeProgress(plan, GameResetTargets.EnglishChallengeProgress, "", englishMaxIndex);
         AddChallengeProgress(plan, GameResetTargets.ChineseChallengeProgress, "cn_", chineseMaxIndex);
     }
@@ -443,6 +671,11 @@ public static class GameDataResetService
         AddPreference(plan, Pref("ChallengeUnlockedCount_" + prefix, GameResetPreferenceKind.Int));
         for (int index = 0; index <= maxIndex; index++)
             AddPreference(plan, Pref("ChallengeStar_" + prefix + index, GameResetPreferenceKind.Int));
+    }
+
+    private static int ReadIntPreference(IGameResetPreferenceStore preferences, string key)
+    {
+        return preferences.HasKey(key) ? Math.Max(1, preferences.GetInt(key)) : 1;
     }
 
     private static void AddPreferenceGroup(GameResetPlan plan, GameResetTargets target, params PreferenceKey[] keys)
@@ -483,6 +716,143 @@ public static class GameDataResetService
             AddPath(plan, Path.Combine("Levels", "Custom"), true);
         if (Includes(plan.Targets, GameResetTargets.LocalAchievements))
             AddPath(plan, "WordAchievementProfiles", true);
+        if (Includes(plan.Targets, GameResetTargets.CurrentLocalAchievementProfile))
+        {
+            string profileFileName = string.Equals(plan.currentAchievementProfileId, "unbound", StringComparison.Ordinal)
+                ? "unbound.json"
+                : "steam-" + plan.currentAchievementProfileId + ".json";
+            string relativeProfilePath = Path.Combine("WordAchievementProfiles", profileFileName);
+            AddPath(plan, relativeProfilePath, false);
+            AddPath(plan, relativeProfilePath + ".tmp", false);
+        }
+        if (Includes(plan.Targets, GameResetTargets.WordListLibraryMetadata))
+            AddWordListLibraryStatePaths(plan);
+    }
+
+    private static void AddSelectiveLibraryMetadata(GameResetPlan plan)
+    {
+        // AllLocal already moves the complete sidecar and every supported recovery
+        // candidate as one recoverable unit. Track resets must edit the sidecar in
+        // place so unrelated list metadata remains available.
+        if (Includes(plan.Targets, GameResetTargets.WordListLibraryMetadata))
+            return;
+
+        if (Includes(plan.Targets, GameResetTargets.EnglishChallengeProgress))
+            plan.challengeProgressTracks.Add(ChallengeTrackResolver.EnglishTrackPrefix);
+        if (Includes(plan.Targets, GameResetTargets.ChineseChallengeProgress))
+            plan.challengeProgressTracks.Add(ChallengeTrackResolver.ChineseTrackPrefix);
+        if (plan.challengeProgressTracks.Count == 0)
+            return;
+
+        const string primaryName = "WordListLibrary.json";
+        AddMetadataFile(plan, primaryName);
+        AddMetadataFile(plan, primaryName + ".bak");
+        AddMetadataFile(plan, primaryName + ".tmp");
+        AddMetadataFile(plan, primaryName + ".replaced");
+
+        string[] recoveryPatterns =
+        {
+            primaryName + ".replaced.*",
+            primaryName + ".recovered-corrupt.*"
+        };
+        foreach (string pattern in recoveryPatterns)
+        {
+            foreach (string candidate in plan.fileOperations.GetFiles(plan.PersistentRoot, pattern) ?? Array.Empty<string>())
+            {
+                string name = Path.GetFileName(candidate);
+                if (!string.IsNullOrEmpty(name))
+                    AddMetadataFile(plan, name);
+            }
+        }
+    }
+
+    private static void AddMetadataFile(GameResetPlan plan, string fileName)
+    {
+        if (plan.metadataFiles.Exists(item => string.Equals(
+            Path.GetFileName(item.originalPath), fileName, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        string originalPath = Path.GetFullPath(Path.Combine(plan.PersistentRoot, fileName));
+        string backupPath = Path.GetFullPath(Path.Combine(
+            plan.BackupDirectory, "LibraryMetadata", fileName));
+        bool existed = plan.fileOperations.FileExists(originalPath);
+        string expectedHash = existed
+            ? ComputeIdentityHash(plan.fileOperations.ReadAllText(originalPath))
+            : null;
+        plan.metadataFiles.Add(new GameResetMetadataFileSnapshot
+        {
+            originalPath = originalPath,
+            backupPath = backupPath,
+            existed = existed,
+            expectedHash = expectedHash
+        });
+    }
+
+    private static void BackupSelectiveLibraryMetadata(GameResetPlan plan)
+    {
+        foreach (GameResetMetadataFileSnapshot file in plan.metadataFiles)
+        {
+            if (!file.existed)
+                continue;
+            plan.fileOperations.CreateDirectory(Path.GetDirectoryName(file.backupPath));
+            plan.fileOperations.WriteAllText(file.backupPath,
+                plan.fileOperations.ReadAllText(file.originalPath));
+        }
+    }
+
+    private static void ExecuteSelectiveLibraryMetadataReset(GameResetPlan plan)
+    {
+        if (plan.challengeProgressTracks.Count == 0
+            || Includes(plan.Targets, GameResetTargets.WordListLibraryMetadata))
+            return;
+
+        WordListLibraryService service = plan.wordListLibraryService ?? WordListLibraryService.Shared;
+        service.ReloadAfterExternalReset();
+        if (plan.metadataFiles.Exists(item => item.existed))
+        {
+            foreach (string prefix in plan.challengeProgressTracks)
+            {
+                if (!service.ResetChallengeProgressForTrack(prefix, plan.challengeDirectory, out string error))
+                    throw new IOException("Could not reset " + (prefix == ChallengeTrackResolver.ChineseTrackPrefix ? "Chinese" : "English")
+                        + " challenge metadata: " + error);
+            }
+        }
+        NotifyLibraryStateReset(plan);
+    }
+
+    private static void NotifyLibraryStateReset(GameResetPlan plan)
+    {
+        if (plan.wordListLibraryService != null)
+            plan.wordListLibraryService.ReloadAfterExternalReset();
+        else
+            WordListLibraryService.NotifySharedStateReset();
+    }
+
+    private static void AddWordListLibraryStatePaths(GameResetPlan plan)
+    {
+        const string primaryName = "WordListLibrary.json";
+        AddPath(plan, primaryName, false);
+        AddPath(plan, primaryName + ".bak", false);
+        AddPath(plan, primaryName + ".tmp", false);
+        AddPath(plan, primaryName + ".replaced", false);
+
+        // Include only recovery files created by WordListLibraryService.PersistState.
+        // The basename is kept relative to the injected persistent root so test and
+        // production plans cannot accidentally adopt a path returned outside it.
+        string[] recoveryPatterns =
+        {
+            primaryName + ".replaced.*",
+            primaryName + ".recovered-corrupt.*"
+        };
+        foreach (string pattern in recoveryPatterns)
+        {
+            foreach (string candidate in plan.fileOperations.GetFiles(plan.PersistentRoot, pattern) ?? Array.Empty<string>())
+            {
+                string fileName = Path.GetFileName(candidate);
+                if (!string.IsNullOrEmpty(fileName))
+                    AddPath(plan, fileName, false);
+            }
+        }
     }
 
     private static void AddPath(GameResetPlan plan, string relativePath, bool isDirectory)
@@ -517,6 +887,15 @@ public static class GameDataResetService
                 throw new IOException("A file exists where a reset directory is expected: " + path.originalPath);
             if (!path.isDirectory && plan.fileOperations.DirectoryExists(path.originalPath))
                 throw new IOException("A directory exists where a reset file is expected: " + path.originalPath);
+        }
+        foreach (GameResetMetadataFileSnapshot file in plan.metadataFiles)
+        {
+            ValidatePathWithinRoot(plan.PersistentRoot, file.originalPath, plan.fileOperations, true);
+            if (IsWithinPath(file.originalPath, backupRoot))
+                throw new InvalidOperationException("A metadata reset target intersects the backup directory.");
+            ValidatePathWithinRoot(plan.PersistentRoot, file.backupPath, plan.fileOperations, false);
+            if (plan.fileOperations.DirectoryExists(file.originalPath))
+                throw new IOException("A directory exists where a Library metadata file is expected: " + file.originalPath);
         }
         if (!string.IsNullOrEmpty(plan.markerPath))
             ValidatePathWithinRoot(plan.PersistentRoot, plan.markerPath, plan.fileOperations, false);
@@ -588,6 +967,19 @@ public static class GameDataResetService
             if (current != item.existed || snapshotted)
                 return false;
         }
+
+        foreach (GameResetMetadataFileSnapshot file in plan.metadataFiles)
+        {
+            bool current = plan.fileOperations.FileExists(file.originalPath);
+            if (current != file.existed)
+                return false;
+            if (current && !string.Equals(
+                ComputeIdentityHash(plan.fileOperations.ReadAllText(file.originalPath)),
+                file.expectedHash, StringComparison.Ordinal))
+                return false;
+            if (plan.fileOperations.FileExists(file.backupPath))
+                return false;
+        }
         return true;
     }
 
@@ -632,7 +1024,7 @@ public static class GameDataResetService
 
     private static void ValidateTargets(GameResetTargets targets)
     {
-        const GameResetTargets valid = GameResetTargets.AllLocal;
+        const GameResetTargets valid = GameResetTargets.AllLocal | GameResetTargets.CurrentLocalAchievementProfile;
         if (targets == GameResetTargets.None || (targets & ~valid) != 0)
             throw new ArgumentOutOfRangeException(nameof(targets), "Select at least one known local reset target.");
     }
@@ -650,6 +1042,83 @@ public static class GameDataResetService
         string normalizedParent = EnsureTrailingSeparator(Path.GetFullPath(parent));
         StringComparison comparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return Path.GetFullPath(path).StartsWith(normalizedParent, comparison);
+    }
+
+    private static bool TryNormalizeAchievementProfileId(string profileId, out string normalizedProfileId)
+    {
+        normalizedProfileId = null;
+        if (string.Equals(profileId, "unbound", StringComparison.Ordinal))
+        {
+            normalizedProfileId = "unbound";
+            return true;
+        }
+
+        if (!ulong.TryParse(profileId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsed) || parsed == 0)
+            return false;
+
+        normalizedProfileId = parsed.ToString(CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static void ValidateTransactionBackupTree(GameResetPlan plan)
+    {
+        string backupRoot = Path.GetFullPath(Path.Combine(plan.PersistentRoot, BackupFolderName));
+        string backupDirectory = Path.GetFullPath(plan.BackupDirectory);
+        if (!IsWithinPath(backupDirectory, backupRoot))
+            throw new UnauthorizedAccessException("The transaction backup is outside its owned backup root.");
+        ValidatePathWithinRoot(plan.PersistentRoot, backupRoot, plan.fileOperations, true);
+        ValidatePathWithinRoot(plan.PersistentRoot, backupDirectory, plan.fileOperations, true);
+        ValidateNoReparsePoints(backupDirectory, backupDirectory, plan.fileOperations);
+    }
+
+    private static void ValidateNoReparsePoints(string backupRoot, string directory, IGameResetFileOperations files)
+    {
+        ValidateTransactionBackupChild(backupRoot, directory);
+        if (!files.DirectoryExists(directory))
+            return;
+        if ((files.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Player data deletion refuses a transaction backup containing a reparse point: " + directory);
+
+        foreach (string file in files.GetFiles(directory, "*") ?? Array.Empty<string>())
+        {
+            ValidateTransactionBackupChild(backupRoot, file);
+            if ((files.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Player data deletion refuses a transaction backup containing a reparse point: " + file);
+        }
+        foreach (string childDirectory in files.GetDirectories(directory) ?? Array.Empty<string>())
+        {
+            ValidateTransactionBackupChild(backupRoot, childDirectory);
+            if ((files.GetAttributes(childDirectory) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Player data deletion refuses a transaction backup containing a reparse point: " + childDirectory);
+            ValidateNoReparsePoints(backupRoot, childDirectory, files);
+        }
+    }
+
+    private static void DeleteTransactionBackupTree(GameResetPlan plan, string directory)
+    {
+        ValidateTransactionBackupChild(plan.BackupDirectory, directory);
+        foreach (string file in plan.fileOperations.GetFiles(directory, "*") ?? Array.Empty<string>())
+        {
+            ValidateTransactionBackupChild(plan.BackupDirectory, file);
+            plan.fileOperations.DeleteFile(file);
+        }
+        foreach (string childDirectory in plan.fileOperations.GetDirectories(directory) ?? Array.Empty<string>())
+        {
+            ValidateTransactionBackupChild(plan.BackupDirectory, childDirectory);
+            DeleteTransactionBackupTree(plan, childDirectory);
+        }
+        plan.fileOperations.DeleteDirectory(directory);
+    }
+
+    private static void ValidateTransactionBackupChild(string backupRoot, string candidate)
+    {
+        string fullRoot = Path.GetFullPath(backupRoot);
+        string fullCandidate = Path.GetFullPath(candidate);
+        StringComparison comparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string prefix = EnsureTrailingSeparator(fullRoot);
+        if (!string.Equals(fullCandidate, fullRoot, comparison)
+            && !fullCandidate.StartsWith(prefix, comparison))
+            throw new UnauthorizedAccessException("Transaction backup cleanup path escapes its owned directory: " + fullCandidate);
     }
 
     private static GameResetPreferenceSnapshot ClonePreference(GameResetPreferenceSnapshot item)
@@ -720,6 +1189,9 @@ public static class GameDataResetService
         public void MoveDirectory(string source, string destination) => Directory.Move(source, destination);
         public void WriteAllText(string path, string text) => File.WriteAllText(path, text);
         public string ReadAllText(string path) => File.ReadAllText(path);
+        public string[] GetFiles(string directory, string searchPattern) => Directory.Exists(directory) ? Directory.GetFiles(directory, searchPattern) : Array.Empty<string>();
+        public string[] GetDirectories(string directory) => Directory.Exists(directory) ? Directory.GetDirectories(directory) : Array.Empty<string>();
         public void DeleteFile(string path) => File.Delete(path);
+        public void DeleteDirectory(string path) => Directory.Delete(path, false);
     }
 }

@@ -1,6 +1,4 @@
-using System.Collections.Generic;
 using System.IO;
-using UnityEngine;
 
 public static class TxtWordListImporter
 {
@@ -8,16 +6,27 @@ public static class TxtWordListImporter
         string txtPath,
         System.Func<IWordListProvider, bool> allowOverwrite = null)
     {
-        string[] lines = File.ReadAllLines(txtPath);
-        var words = new List<string>();
-        foreach (string line in lines)
+        return ImportFromTxt(txtPath, out _, allowOverwrite);
+    }
+
+    public static FileWordListProvider ImportFromTxt(
+        string txtPath,
+        out string error,
+        System.Func<IWordListProvider, bool> allowOverwrite = null)
+    {
+        error = null;
+        var source = new LevelWordListProvider(txtPath, false);
+        if (!source.IsValid)
         {
-            string trimmed = line.Trim();
-            if (!string.IsNullOrEmpty(trimmed))
-                words.Add(trimmed);
+            error = source.LoadError;
+            return null;
         }
 
-        string displayName = Path.GetFileNameWithoutExtension(txtPath);
+        WordListLibraryContent content = WordListLibraryContent.FromProvider(source);
+        if (!WordListLibraryService.TryValidateNewContent(content, out error))
+            return null;
+
+        string displayName = source.DisplayName;
         string jsonPath = Path.Combine(
             FileWordListProvider.GetWordListDirectory(),
             displayName + ".json"
@@ -25,13 +34,18 @@ public static class TxtWordListImporter
 
         var provider = new FileWordListProvider(jsonPath);
         if (allowOverwrite != null && !allowOverwrite(provider))
+        {
+            error = "The current word-list policy does not allow this import.";
             return null;
+        }
 
-        provider.ResetToEnglish(); // clear stale Chinese/Mixed data from any previous import at this path
         provider.SetName(displayName);
-        provider.SetWords(words);
+        provider.SetContent(content.LanguageMode, content.Words, content.ChineseWords, content.MixedWords);
         if (allowOverwrite != null && !allowOverwrite(provider))
+        {
+            error = "The imported content is not allowed by the current word-list policy.";
             return null;
+        }
 
         provider.Save();
 
