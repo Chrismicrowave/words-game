@@ -59,7 +59,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 741335046
-    m_Localized: "\u81EA\u5B9A\u4E49"
+    m_Localized: 外观
     m_Metadata:
       m_Items: []
   - m_Id: 741335047
@@ -234,6 +234,42 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 2525605609332736
     m_Localized: "\u6D41\u884C"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658001
+    m_Localized: 界面配色
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658002
+    m_Localized: 键盘皮肤
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658003
+    m_Localized: 雾蓝
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658004
+    m_Localized: 薄荷
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658005
+    m_Localized: 米白
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658006
+    m_Localized: 玫瑰
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658007
+    m_Localized: 鼠尾草
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658008
+    m_Localized: 丁香
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658009
+    m_Localized: 石墨
     m_Metadata:
       m_Items: []
   references:

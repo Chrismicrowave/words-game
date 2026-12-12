@@ -29,6 +29,7 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
     public const string KeyTimerPanelOn = "TimerPanelOn";
     public const string KeyInfoPanelOn  = "InfoPanelOn";
     public const string KeyActiveTab    = "ActiveTab";
+    public const string KeyLevelPanelLastTab = "LevelPanel_LastTab";
 
     // Chinese language support
     public const string KeyShowPinyin   = "ShowPinyin";
@@ -142,15 +143,7 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
 
     public void ResetToDefaults()
     {
-        PlayerPrefs.DeleteKey(KeyMasterVolume);
-        PlayerPrefs.DeleteKey(KeySFXVolume);
-        PlayerPrefs.DeleteKey(KeyBGMVolume);
-        PlayerPrefs.DeleteKey(KeyFullscreen);
-        PlayerPrefs.DeleteKey(KeyResolution);
-        PlayerPrefs.DeleteKey(KeyActionPrompts);
-        PlayerPrefs.DeleteKey(KeyCRTFilter);
-        PlayerPrefs.DeleteKey(KeyScreenShake);
-        PlayerPrefs.DeleteKey(KeyPlayerName);
+        DeleteSettingsPreferenceKeys(PlayerPrefs.DeleteKey);
 
         BuildDefaultsApplier defaultsApplier = FindAnyObjectByType<BuildDefaultsApplier>();
         if (defaultsApplier != null)
@@ -159,7 +152,31 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
             PlayerPrefs.Save();
 
         Load();
+        AppearanceSettings.NotifyChanged();
         OnSettingsChanged?.Invoke();
+    }
+
+    internal static void DeleteSettingsPreferenceKeys(Action<string> deleteKey)
+    {
+        if (deleteKey == null) throw new ArgumentNullException(nameof(deleteKey));
+
+        deleteKey(KeyMasterVolume);
+        deleteKey(KeySFXVolume);
+        deleteKey(KeyBGMVolume);
+        deleteKey(KeyFullscreen);
+        deleteKey(KeyResolution);
+        deleteKey(KeyActionPrompts);
+        deleteKey(KeyCRTFilter);
+        deleteKey(AppearanceSettings.InterfaceKey);
+        deleteKey(AppearanceSettings.KeyboardKey);
+        deleteKey(KeyScreenShake);
+        deleteKey(KeyShowPinyin);
+        deleteKey(KeyUILanguage);
+        deleteKey(KeyWordsPanelOn);
+        deleteKey(KeyTimerPanelOn);
+        deleteKey(KeyInfoPanelOn);
+        deleteKey(KeyActiveTab);
+        deleteKey(KeyLevelPanelLastTab);
     }
 
     private void ApplyAudio()

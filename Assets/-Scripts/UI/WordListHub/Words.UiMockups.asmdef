@@ -2,6 +2,7 @@
     "name": "Words.UiMockups",
     "rootNamespace": "Words.UiMockups.WordListHub",
     "references": [
+        "Core",
         "Unity.InputSystem",
         "Unity.TextMeshPro",
         "UnityEngine.UI",

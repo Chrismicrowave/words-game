@@ -229,6 +229,42 @@ MonoBehaviour:
 '
     m_Metadata:
       m_Items: []
+  - m_Id: 52567517535658001
+    m_Key: UI.Settings.Appearance.Interface
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658002
+    m_Key: UI.Settings.Appearance.Keyboard
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658003
+    m_Key: UI.Settings.Appearance.blue
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658004
+    m_Key: UI.Settings.Appearance.mint
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658005
+    m_Key: UI.Settings.Appearance.linen
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658006
+    m_Key: UI.Settings.Appearance.rose
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658007
+    m_Key: UI.Settings.Appearance.sage
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658008
+    m_Key: UI.Settings.Appearance.lavender
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658009
+    m_Key: UI.Settings.Appearance.graphite
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

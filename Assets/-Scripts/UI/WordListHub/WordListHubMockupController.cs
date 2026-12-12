@@ -207,14 +207,8 @@ namespace Words.UiMockups.WordListHub
         private float productionCardScaleFactor = 1f;
         private bool productionCardBaseScaleCaptured;
 
-        private static readonly Color ListTileBackground =
-            new Color(0.6117647f, 0.6117647f, 0.6117647f, 1f);
-        private static readonly Color ListTileSelected =
-            new Color(0.72156864f, 0.46666667f, 0.3529412f, 1f);
-        private static readonly Color ListTileText =
-            new Color(0.97f, 0.96f, 0.94f, 1f);
-        private static readonly Color ListTileFavorite =
-            new Color(1f, 0.82f, 0.38f, 1f);
+        [SerializeField] private PaletteTargets paletteTargets = new PaletteTargets();
+        private InterfacePalette palette = InterfacePalette.For(AppearanceSettings.DefaultId);
 
         public event Action<string> PlayRequested;
         public event Action<bool> HubVisibilityChanged;
@@ -248,6 +242,13 @@ namespace Words.UiMockups.WordListHub
         private void OnEnable()
         {
             TryInitializeController();
+            AppearanceSettings.Changed += RefreshPalette;
+            RefreshPalette();
+        }
+
+        private void OnDisable()
+        {
+            AppearanceSettings.Changed -= RefreshPalette;
         }
 
         private void OnDestroy()
@@ -470,12 +471,12 @@ namespace Words.UiMockups.WordListHub
             if (query == null)
                 query = new MockupLibraryQuery();
             BindAuthoredScene();
+            ApplyPalette();
             InitializeRubyWordsViews();
             EnsureButtonSounds(sceneBindings.hostRoot != null
                 ? sceneBindings.hostRoot.transform
                 : transform);
             EnsureOperationFeedbackView();
-            CacheNavigationColors();
             BindSceneEvents();
             SetFiltersMenuOpen(false);
             SetPageActive(currentPage);
@@ -924,6 +925,20 @@ namespace Words.UiMockups.WordListHub
             UpdateNavigationVisuals(page);
         }
 
+        private void ApplyPalette()
+        {
+            palette = InterfacePalette.Current;
+            paletteTargets?.Apply(palette);
+            CacheNavigationColors();
+        }
+
+        private void RefreshPalette()
+        {
+            if (!initialized || palette == InterfacePalette.Current) return;
+            ApplyPalette();
+            RefreshCurrentPage();
+        }
+
         private void CacheNavigationColors()
         {
             WordListHubSceneBindings.ButtonBinding active = sceneBindings.navLibrary;
@@ -937,6 +952,16 @@ namespace Words.UiMockups.WordListHub
             if (active == null || active.button == null || inactive == null || inactive.button == null)
                 return;
 
+            if (productionMode)
+            {
+                activeNavigationColors = palette.ButtonColors(active.button.colors, palette.Tab);
+                inactiveNavigationColors = palette.ButtonColors(inactive.button.colors, palette.Control);
+                activeNavigationBackground = inactiveNavigationBackground = Color.white;
+                activeNavigationLabel = palette.TabInk;
+                inactiveNavigationLabel = palette.Ink;
+                navigationColorsInitialized = true;
+                return;
+            }
             activeNavigationColors = active.button.colors;
             inactiveNavigationColors = inactive.button.colors;
             activeNavigationBackground = active.button.targetGraphic != null
@@ -2434,7 +2459,7 @@ namespace Words.UiMockups.WordListHub
             rect.sizeDelta = new Vector2(width, height);
         }
 
-        private static void SetTileText(
+        private void SetTileText(
             TMP_Text text,
             float top,
             float width,
@@ -2448,24 +2473,26 @@ namespace Words.UiMockups.WordListHub
             RectTransform rect = text.rectTransform;
             SetTileChildRect(rect, top, width, height);
             text.fontSize = fontSize;
-            text.color = ListTileText;
+            text.color = palette.Ink;
+            text.fontStyle |= FontStyles.Bold;
             text.alignment = alignment;
             text.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
             text.raycastTarget = false;
         }
 
-        private static void ConfigureTileBackground(Button button, GameObject selectedVisual)
+        private void ConfigureTileBackground(Button button, GameObject selectedVisual)
         {
             Image background = button != null ? button.targetGraphic as Image : null;
             if (background != null)
             {
-                background.color = ListTileBackground;
+                // ColorTint multiplies the image color. Keep one source for the button state.
+                background.color = Color.white;
                 ColorBlock colors = button.colors;
-                colors.normalColor = ListTileBackground;
-                colors.highlightedColor = ListTileBackground;
-                colors.pressedColor = ListTileBackground;
-                colors.selectedColor = ListTileBackground;
-                colors.disabledColor = ListTileBackground;
+                colors.normalColor = palette.Tile;
+                colors.highlightedColor = palette.Hover;
+                colors.pressedColor = palette.Selection;
+                colors.selectedColor = palette.Hover;
+                colors.disabledColor = palette.Locked;
                 colors.colorMultiplier = 1f;
                 button.colors = colors;
             }
@@ -2486,12 +2513,12 @@ namespace Words.UiMockups.WordListHub
                 selectedImage = selectedVisual.GetComponentInChildren<Image>(true);
             if (selectedImage != null)
             {
-                selectedImage.color = ListTileSelected;
+                selectedImage.color = palette.Selection;
                 selectedImage.raycastTarget = false;
             }
         }
 
-        private static void ConfigureLibraryTile(
+        private void ConfigureLibraryTile(
             GameObject root,
             Button button,
             GameObject selectedVisual,
@@ -2535,11 +2562,11 @@ namespace Words.UiMockups.WordListHub
             {
                 SetTileText(favoriteMark, 0f, 34f, 34f, 28f,
                     TextAlignmentOptions.Center, false);
-                favoriteMark.color = ListTileFavorite;
+                favoriteMark.color = palette.Reward;
             }
         }
 
-        private static void ConfigureCommunityTile(
+        private void ConfigureCommunityTile(
             GameObject root,
             Button button,
             GameObject selectedVisual,
@@ -2554,11 +2581,13 @@ namespace Words.UiMockups.WordListHub
             ConfigureTileBackground(button, selectedVisual);
             ConfigureListTileRows(title, metadata, recordStars, bestTime, tileSize);
             SetTileCornerText(status, true, 8f, 70f, 22f, 13f);
+            if (status != null)
+                status.color = palette.Accent;
             if (summary != null && summary.gameObject.activeSelf)
                 summary.gameObject.SetActive(false);
         }
 
-        private static void ConfigureListTileRows(
+        private void ConfigureListTileRows(
             TMP_Text title,
             TMP_Text metadata,
             TMP_Text recordStars,
@@ -2577,6 +2606,12 @@ namespace Words.UiMockups.WordListHub
                 22f, TextAlignmentOptions.Center, false);
             SetTileText(bestTime, 222f * verticalScale, textWidth, 28f * verticalScale,
                 18f, TextAlignmentOptions.Center, false);
+            if (metadata != null)
+                metadata.color = palette.Secondary;
+            if (recordStars != null)
+                recordStars.color = palette.Reward;
+            if (bestTime != null)
+                bestTime.color = palette.Accent;
         }
 
         private static string ChallengeRewardBannerLabel(string unlockRewardLabel)
@@ -2596,7 +2631,7 @@ namespace Words.UiMockups.WordListHub
             return unlockRewardLabel;
         }
 
-        private static TMP_Text EnsureChallengeRewardBanner(WordListHubLibraryRowView view)
+        private TMP_Text EnsureChallengeRewardBanner(WordListHubLibraryRowView view)
         {
             if (view == null)
                 return null;
@@ -2623,7 +2658,7 @@ namespace Words.UiMockups.WordListHub
                 }
                 view.unlockRewardBanner.fontSize = 11f;
                 view.unlockRewardBanner.fontStyle = FontStyles.Bold;
-                view.unlockRewardBanner.color = ListTileText;
+                view.unlockRewardBanner.color = palette.Reward;
                 view.unlockRewardBanner.alignment = TextAlignmentOptions.Center;
                 view.unlockRewardBanner.textWrappingMode = TextWrappingModes.NoWrap;
                 view.unlockRewardBanner.raycastTarget = false;
@@ -2632,7 +2667,7 @@ namespace Words.UiMockups.WordListHub
             return view.unlockRewardBanner;
         }
 
-        private static void ConfigureChallengeRewardBanner(WordListHubLibraryRowView view, float tileSize)
+        private void ConfigureChallengeRewardBanner(WordListHubLibraryRowView view, float tileSize)
         {
             if (view == null || view.unlockRewardBanner == null)
                 return;
@@ -2686,7 +2721,7 @@ namespace Words.UiMockups.WordListHub
             }
         }
 
-        private static void SetTileCornerText(
+        private void SetTileCornerText(
             TMP_Text text,
             bool rightAligned,
             float top,
@@ -2702,7 +2737,7 @@ namespace Words.UiMockups.WordListHub
             else
                 SetTopLeftRect(rect, 12f, top, width, height);
             text.fontSize = fontSize;
-            text.color = ListTileText;
+            text.color = palette.Ink;
             text.alignment = rightAligned ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.MidlineLeft;
             text.textWrappingMode = TextWrappingModes.NoWrap;
             text.raycastTarget = false;
@@ -2927,10 +2962,10 @@ namespace Words.UiMockups.WordListHub
                 WordListHubSceneBindings.GroupBinding header = FindGroupBinding(library, group);
                 if (header != null)
                 {
-                    string arrow = collapsedGroups.Contains(group) ? "    >" : "    v";
+                    string arrow = collapsedGroups.Contains(group) ? "  ▼" : "  ▲";
                     int groupCount = groupItems.Count
                         + (group == MockupLibraryGroup.MyPublished ? workshopManagementItems.Count : 0);
-                    SetText(header.label, GroupLabel(group) + "  ·  " + groupCount + arrow);
+                    SetText(header.label, GroupLabel(group) + " (" + groupCount + ")" + arrow);
                     if (header.button != null)
                     {
                         header.button.gameObject.SetActive(true);
@@ -3379,7 +3414,7 @@ namespace Words.UiMockups.WordListHub
                 // DetailRecordPanel is retired; leave personal record data in the model and list tiles.
                 // SetText(library.recordStars, string.Empty);
                 // SetText(library.recordTime, string.Empty);
-                SetText(library.detailWordsLabel, "WORDS  ·  0");
+                SetText(library.detailWordsLabel, "WORDS  0");
                 SetText(library.detailWords, string.Empty);
                 if (libraryRubyWordsView != null)
                     libraryRubyWordsView.SetWords(new[] { "Choose a list to see its details." });
@@ -3408,7 +3443,7 @@ namespace Words.UiMockups.WordListHub
             // SetText(library.recordStars, new string('★', earnedStars) + new string('☆', 5 - earnedStars));
             // SetText(library.recordTime, item.BestTimeSeconds.HasValue
             //     ? item.BestTimeSeconds.Value.ToString("0.0") + " s" : "No run yet");
-            SetText(library.detailWordsLabel, "WORDS  ·  " + item.WordCount);
+            SetText(library.detailWordsLabel, "WORDS  " + item.WordCount);
             SetText(library.detailWords, item.Words == null || item.Words.Count == 0
                 ? "No words in this list." : string.Join("\n", item.Words.Select(MockupWordContent.FormatForDetail)));
             if (libraryRubyWordsView != null)
@@ -4534,7 +4569,7 @@ namespace Words.UiMockups.WordListHub
                 communityRubyWordsView.SetWords(previewWords);
             SetText(community.detailTrustNote, CommunityTrustNote());
             SetCommunityAction(community.like,
-                (item.IsLiked ? "♥ Liked" : "♡ Like") + "  ·  " + item.LikeCount,
+                (item.IsLiked ? "♥ Liked" : "♡ Like") + "  " + item.LikeCount,
                 true, () => ToggleLike(item.RemoteItemId));
             if (productionMode && item.IsLiked && community.like != null
                 && community.like.button != null)
@@ -4642,6 +4677,16 @@ namespace Words.UiMockups.WordListHub
             SetText(view.title, achievement.Title);
             SetText(view.description, achievement.Description);
             SetText(view.progress, achievement.ProgressText);
+            Color statusColor = achievement.Status switch
+            {
+                MockupAchievementStatus.Unlocked => palette.Reward,
+                MockupAchievementStatus.InProgress => palette.Accent,
+                _ => palette.Secondary
+            };
+            if (view.state != null)
+                view.state.color = statusColor;
+            if (view.progress != null)
+                view.progress.color = statusColor;
             view.gameObject.SetActive(true);
         }
 
@@ -4706,14 +4751,27 @@ namespace Words.UiMockups.WordListHub
                 || !items.Any(item => item.Id == selectedChallengeId))
                 selectedChallengeId = items.FirstOrDefault()?.Id;
 
-            foreach (KeyValuePair<string, WordListHubLibraryRowView> row in rows)
-                SetSelectedVisual(row.Value.selectedVisual, row.Key == selectedChallengeId);
+            foreach (MockupWordList item in items)
+            {
+                WordListHubLibraryRowView row = rows[item.Id];
+                bool selectedRow = item.Id == selectedChallengeId;
+                SetSelectedVisual(row.selectedVisual, selectedRow);
+                if (!item.IsChallengeUnlocked && row.button != null)
+                {
+                    ColorBlock colors = row.button.colors;
+                    colors.normalColor = palette.Locked;
+                    colors.highlightedColor = palette.Tile;
+                    row.button.colors = colors;
+                    if (!selectedRow && row.title != null)
+                        row.title.color = palette.Muted;
+                }
+            }
 
             MockupWordList selected = items.FirstOrDefault(item => item.Id == selectedChallengeId);
             if (selected == null)
             {
                 SetChallengeDetailHeader(challenges, null);
-                SetText(challenges.detailWordsLabel, "WORDS  ·  0");
+                SetText(challenges.detailWordsLabel, "WORDS  0");
                 RefreshChallengeDetailWords(null, string.Empty);
                 SetLibraryAction(challenges.play, productionMode ? null : string.Empty, false, null);
                 SetLibraryAction(challenges.copyToCustom, productionMode ? null : string.Empty, false, null);
@@ -4819,7 +4877,7 @@ namespace Words.UiMockups.WordListHub
                 challengeRubyWordsView.LayoutRoot.gameObject.SetActive(true);
 
             SetChallengeDetailHeader(binding, selected);
-            SetText(binding.detailWordsLabel, "WORDS  ·  " + selected.WordCount);
+            SetText(binding.detailWordsLabel, "WORDS  " + selected.WordCount);
             RefreshChallengeDetailWords(selected.Words, "No words in this challenge.");
             bool canCopy = backend != null && backend.CanCreateLists && backend.CanDuplicateLists;
             bool canPlay = selected.IsChallengeUnlocked;

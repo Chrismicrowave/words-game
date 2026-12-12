@@ -1,6 +1,7 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using Words.UiMockups.WordListHub;
 
 public class SettingsPanelController : MonoBehaviour
 {
@@ -16,6 +17,11 @@ public class SettingsPanelController : MonoBehaviour
 
     [SerializeField] private Color tabActiveColor   = new Color(1f, 0.5f, 0f, 1f);
     [SerializeField] private Color tabInactiveColor = Color.white;
+
+    [SerializeField] private TMP_Text appearancePlaceholder;
+    [SerializeField] private PaletteTargets paletteTargets = new PaletteTargets();
+    private AppearancePicker appearancePicker;
+    private Image activeTab;
 
     [Header("Username")]
     [SerializeField] private TMP_InputField usernameInput;
@@ -43,8 +49,12 @@ public class SettingsPanelController : MonoBehaviour
             usernameBackBtn.onClick.AddListener(OnUsernameBack);
     }
 
+    void OnDisable() => AppearanceSettings.Changed -= RefreshAppearance;
+
     void OnEnable()
     {
+        AppearanceSettings.Changed += RefreshAppearance;
+        RefreshAppearance();
         if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(true);
         ShowAudio(); // default to Audio tab
     }
@@ -58,26 +68,44 @@ public class SettingsPanelController : MonoBehaviour
     public void ShowAudio()
     {
         SetActive(audioPanel, gameplayPanel, displayPanel, customPanel);
-        SetTabColors(audioTabBtn, gameplayTabBtn, displayTabBtn, customTabBtn);
+        SetTabColors(audioTabBtn);
     }
 
     public void ShowDisplay()
     {
         SetActive(displayPanel, gameplayPanel, audioPanel, customPanel);
-        SetTabColors(displayTabBtn, gameplayTabBtn, audioTabBtn,customTabBtn);
+        SetTabColors(displayTabBtn);
     }
 
     public void ShowGameplay()
     {
         SetActive(gameplayPanel, audioPanel, displayPanel, customPanel);
-        SetTabColors(gameplayTabBtn, audioTabBtn, displayTabBtn, customTabBtn);
+        SetTabColors(gameplayTabBtn);
         RefreshUsername();
     }
 
     public void ShowCustom()
     {
+        if (customPanel != null && appearancePicker == null && customTabBtn != null)
+        {
+            if (appearancePlaceholder != null) appearancePlaceholder.gameObject.SetActive(false);
+            var label = customTabBtn.GetComponentInChildren<TMP_Text>(true);
+            appearancePicker = new AppearancePicker(customPanel.transform, label != null ? label.font : TMP_Settings.defaultFontAsset);
+        }
         SetActive(customPanel, gameplayPanel, audioPanel, displayPanel);
-        SetTabColors(customTabBtn, gameplayTabBtn, audioTabBtn, displayTabBtn);
+        SetTabColors(customTabBtn);
+    }
+
+    private void RefreshAppearance()
+    {
+        var palette = InterfacePalette.Current;
+        paletteTargets?.Apply(palette);
+        usernameDefaultColor = palette.Ink;
+        usernameEditColor = palette.Accent;
+        tabActiveColor = palette.Tab;
+        tabInactiveColor = palette.Tile;
+        if (activeTab != null) RefreshTabs(palette);
+        appearancePicker?.Refresh();
     }
 
     public void ResetToDefaults()
@@ -160,10 +188,21 @@ public class SettingsPanelController : MonoBehaviour
             if (go != null) go.SetActive(false);
     }
 
-    private void SetTabColors(Image active, params Image[] inactive)
+    private void SetTabColors(Image active)
     {
-        if (active != null) active.color = tabActiveColor;
-        foreach (var img in inactive)
-            if (img != null) img.color = tabInactiveColor;
+        activeTab = active;
+        RefreshTabs(InterfacePalette.Current);
+    }
+
+    private void RefreshTabs(InterfacePalette palette)
+    {
+        foreach (Image tab in new[] { audioTabBtn, displayTabBtn, gameplayTabBtn, customTabBtn })
+        {
+            if (tab == null) continue;
+            bool active = tab == activeTab;
+            tab.color = active ? tabActiveColor : tabInactiveColor;
+            TMP_Text label = tab.GetComponentInChildren<TMP_Text>(true);
+            if (label != null) label.color = active ? palette.TabInk : palette.Ink;
+        }
     }
 }

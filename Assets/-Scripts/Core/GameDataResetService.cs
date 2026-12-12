@@ -494,6 +494,8 @@ public static class GameDataResetService
             Pref(SettingsManager.KeyFullscreen, GameResetPreferenceKind.Int),
             Pref(SettingsManager.KeyResolution, GameResetPreferenceKind.Int));
         AddPreferenceGroup(plan, GameResetTargets.VisualEffects,
+            Pref(AppearanceSettings.InterfaceKey, GameResetPreferenceKind.String),
+            Pref(AppearanceSettings.KeyboardKey, GameResetPreferenceKind.String),
             Pref(SettingsManager.KeyCRTFilter, GameResetPreferenceKind.Int),
             Pref(SettingsManager.KeyScreenShake, GameResetPreferenceKind.Int));
         AddPreferenceGroup(plan, GameResetTargets.InputHints, Pref(SettingsManager.KeyActionPrompts, GameResetPreferenceKind.Int));

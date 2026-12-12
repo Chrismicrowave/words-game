@@ -1,7 +1,7 @@
-// Assets/-Scripts/UI/KeyboardVisualController.cs
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -14,80 +14,231 @@ public class KeyboardVisualController : MonoBehaviour
         public Image keyImage;
     }
 
-    [SerializeField] private List<KeyMapping> keyMappings = new List<KeyMapping>();
-    [SerializeField] private Color defaultColor = Color.white;
-    [SerializeField] private Color holdColor = Color.yellow;
-
-    private Dictionary<KeyCode, Image> keyLookup = new Dictionary<KeyCode, Image>();
-
-    void Awake()
+    [Serializable]
+    private sealed class SkinArtwork
     {
-        foreach (var mapping in keyMappings)
+        public string skinId;
+        public Sprite body;
+        public Sprite key;
+        public Sprite unusedKey;
+        public Sprite heldKey;
+    }
+
+    private sealed class KeyVisual
+    {
+        public readonly Image Image;
+        public readonly Sprite OriginalSprite;
+        public readonly TMP_Text[] Legends;
+        public bool Held;
+        public Color? CustomColor;
+        public Color? FlashColor;
+        public Coroutine FlashRoutine;
+
+        public KeyVisual(Image image)
         {
-            if (mapping.keyImage != null)
-                keyLookup[mapping.keyCode] = mapping.keyImage;
+            Image = image;
+            OriginalSprite = image.sprite;
+            Legends = image.GetComponentsInChildren<TMP_Text>(true);
         }
     }
 
-    void OnEnable()
+    [SerializeField] private List<KeyMapping> keyMappings = new();
+    [SerializeField, Tooltip("Optional sliced sprites for an existing skin ID.")]
+    private SkinArtwork[] skinArtwork = Array.Empty<SkinArtwork>();
+
+    private readonly Dictionary<KeyCode, KeyVisual> keys = new();
+    private readonly List<KeyVisual> unusedKeys = new();
+    private Image body;
+    private Sprite originalBodySprite;
+    private GameStateManager gameState;
+    private KeyboardSkin skin;
+    private SkinArtwork artwork;
+    private string appliedSkinId;
+
+    private void Awake()
     {
-        if (Services.Get<GameStateManager>() != null)
+        body = GetComponent<Image>();
+        originalBodySprite = body != null ? body.sprite : null;
+
+        var mappedImages = new HashSet<Image>();
+        var mappedSprites = new HashSet<Sprite>();
+        foreach (KeyMapping mapping in keyMappings)
         {
-            Services.Get<GameStateManager>().OnStepProcessed += HandleStepProcessed;
-            Services.Get<GameStateManager>().OnPhaseCompleted += ResetAllKeys;
-            Services.Get<GameStateManager>().OnPhaseRestarted += ResetAllKeys;
-            Services.Get<GameStateManager>().OnGameReset += ResetAllKeys;
+            if (mapping.keyImage == null)
+                continue;
+
+            keys[mapping.keyCode] = new KeyVisual(mapping.keyImage);
+            mappedImages.Add(mapping.keyImage);
+            mappedSprites.Add(mapping.keyImage.sprite);
+        }
+
+        // The scene's unmapped keys use the same sprite as playable keys.
+        // Check only direct children so graphics such as the Enter icon keep their colors.
+        foreach (Transform child in transform)
+        {
+            if (child.TryGetComponent(out Image image) && image.sprite != null
+                && !mappedImages.Contains(image) && mappedSprites.Contains(image.sprite))
+                unusedKeys.Add(new KeyVisual(image));
         }
     }
 
-    void OnDisable()
+    private void OnEnable()
     {
-        if (Services.Get<GameStateManager>() != null)
-        {
-            Services.Get<GameStateManager>().OnStepProcessed -= HandleStepProcessed;
-            Services.Get<GameStateManager>().OnPhaseCompleted -= ResetAllKeys;
-            Services.Get<GameStateManager>().OnPhaseRestarted -= ResetAllKeys;
-            Services.Get<GameStateManager>().OnGameReset -= ResetAllKeys;
-        }
+        AppearanceSettings.Changed += RefreshSkin;
+        RefreshSkin();
+        BindGameState();
     }
 
-    void Start()
+    private void Start()
     {
-        OnDisable();
-        OnEnable();
+        // The service's Awake can run after our first OnEnable.
+        BindGameState();
+    }
+
+    private void OnDisable()
+    {
+        AppearanceSettings.Changed -= RefreshSkin;
+        if (gameState != null)
+        {
+            gameState.OnStepProcessed -= HandleStepProcessed;
+            gameState.OnPhaseCompleted -= ResetAllKeys;
+            gameState.OnPhaseRestarted -= ResetAllKeys;
+            gameState.OnGameReset -= ResetAllKeys;
+            gameState = null;
+        }
+
+        ResetAllKeys();
+    }
+
+    private void BindGameState()
+    {
+        if (gameState != null)
+            return;
+
+        gameState = Services.Get<GameStateManager>();
+        if (gameState == null)
+            return;
+
+        gameState.OnStepProcessed += HandleStepProcessed;
+        gameState.OnPhaseCompleted += ResetAllKeys;
+        gameState.OnPhaseRestarted += ResetAllKeys;
+        gameState.OnGameReset += ResetAllKeys;
+    }
+
+    private void RefreshSkin()
+    {
+        string id = AppearanceSettings.KeyboardId;
+        if (skin != null && appliedSkinId == id)
+            return;
+
+        appliedSkinId = id;
+        skin = KeyboardSkin.For(id);
+        artwork = skinArtwork == null ? null
+            : Array.Find(skinArtwork, item => item != null && item.skinId == id);
+        if (body != null)
+        {
+            body.sprite = artwork?.body ?? originalBodySprite;
+            body.color = skin.Body;
+        }
+
+        foreach (KeyVisual key in unusedKeys)
+        {
+            if (key.Image == null)
+                continue;
+
+            key.Image.sprite = artwork?.unusedKey ?? artwork?.key ?? key.OriginalSprite;
+            key.Image.color = skin.Unused;
+            ApplyLegendColor(key, skin.Legend);
+        }
+
+        foreach (KeyVisual key in keys.Values)
+            RenderKey(key);
     }
 
     private void HandleStepProcessed(StepResult result, Step step)
     {
-        if (result == StepResult.Failed) return;
+        if (result == StepResult.Failed || !keys.TryGetValue(step.Key, out KeyVisual key))
+            return;
 
-        if (step.Action == StepAction.Hold)
-            SetKeyColor(step.Key, holdColor);
-        else
-            SetKeyColor(step.Key, defaultColor);
+        key.Held = step.Action == StepAction.Hold;
+        key.CustomColor = null;
+        RenderKey(key);
     }
 
-    public void SetKeyColor(KeyCode key, Color color)
+    public void SetKeyColor(KeyCode keyCode, Color color)
     {
-        if (keyLookup.TryGetValue(key, out Image img))
-            img.color = color;
+        if (!keys.TryGetValue(keyCode, out KeyVisual key))
+            return;
+
+        key.CustomColor = color;
+        RenderKey(key);
     }
 
     public void ResetAllKeys()
     {
-        foreach (var kvp in keyLookup)
-            kvp.Value.color = defaultColor;
+        foreach (KeyVisual key in keys.Values)
+        {
+            CancelFlash(key);
+            key.Held = false;
+            key.CustomColor = null;
+            RenderKey(key);
+        }
     }
 
-    public void FlashKey(KeyCode key, Color color, float duration = 0.15f)
+    public void FlashKey(KeyCode keyCode, Color color, float duration = 0.15f)
     {
-        StartCoroutine(FlashKeyCoroutine(key, color, duration));
+        if (!isActiveAndEnabled || duration <= 0 || !keys.TryGetValue(keyCode, out KeyVisual key))
+            return;
+
+        CancelFlash(key);
+        key.FlashColor = color;
+        RenderKey(key);
+        key.FlashRoutine = StartCoroutine(EndFlash(key, duration));
     }
 
-    private IEnumerator FlashKeyCoroutine(KeyCode key, Color color, float duration)
+    private IEnumerator EndFlash(KeyVisual key, float duration)
     {
-        SetKeyColor(key, color);
         yield return new WaitForSeconds(duration);
-        SetKeyColor(key, defaultColor);
+        key.FlashRoutine = null;
+        key.FlashColor = null;
+        RenderKey(key);
+    }
+
+    private void CancelFlash(KeyVisual key)
+    {
+        if (key.FlashRoutine != null)
+            StopCoroutine(key.FlashRoutine);
+
+        key.FlashRoutine = null;
+        key.FlashColor = null;
+    }
+
+    private void RenderKey(KeyVisual key)
+    {
+        if (skin == null || key.Image == null)
+            return;
+
+        Sprite stateSprite = key.Held ? artwork?.heldKey : null;
+        key.Image.sprite = stateSprite ?? artwork?.key ?? key.OriginalSprite;
+        Color? temporaryColor = key.FlashColor ?? key.CustomColor;
+        key.Image.color = temporaryColor ?? (key.Held ? skin.Held : skin.Key);
+        Color legend = temporaryColor.HasValue
+            ? LegendFor(temporaryColor.Value)
+            : (key.Held ? skin.HeldLegend : skin.Legend);
+        ApplyLegendColor(key, legend);
+    }
+
+    private static void ApplyLegendColor(KeyVisual key, Color color)
+    {
+        foreach (TMP_Text legend in key.Legends)
+            if (legend != null)
+                legend.color = color;
+    }
+
+    private static Color LegendFor(Color background)
+    {
+        Color linear = background.linear;
+        float luminance = 0.2126f * linear.r + 0.7152f * linear.g + 0.0722f * linear.b;
+        return luminance > 0.18f ? new Color32(24, 25, 28, 255) : Color.white;
     }
 }
