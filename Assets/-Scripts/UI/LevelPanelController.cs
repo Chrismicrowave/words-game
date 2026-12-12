@@ -1,10 +1,12 @@
 using System.Collections.Generic;
 using System.IO;
 using System;
+using System.Threading;
 using SFB;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 using Words.Community;
@@ -135,10 +137,11 @@ public class LevelPanelController : MonoBehaviour
     
 
     private const string LastLevelPathPrefKey = "LevelPanel_LastPath";
-    private const string LastLevelTabPrefKey  = "LevelPanel_LastTab";
+    private const string LastLevelTabPrefKey  = SettingsManager.KeyLevelPanelLastTab;
 
     private LevelTab currentTab = LevelTab.Challenges;
     private LevelWordListProvider selectedProvider;
+    private int importRequestGeneration;
 
     private List<LevelWordListProvider> challengeProviders = new List<LevelWordListProvider>();
     private List<LevelWordListProvider> challengeCnProviders = new List<LevelWordListProvider>();
@@ -177,20 +180,31 @@ public class LevelPanelController : MonoBehaviour
 
     void OnEnable()
     {
-        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(true);
+        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(this, true);
         RefreshAll();
 
-        // Restore last selected tab from PlayerPrefs
+        RestoreSelectedTabFromPreferences();
+    }
+
+    void OnDisable()
+    {
+        importRequestGeneration++;
+        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(this, false);
+    }
+
+    public void ApplyResetTabPreference()
+    {
+        if (gameObject.activeInHierarchy)
+            RestoreSelectedTabFromPreferences();
+    }
+
+    private void RestoreSelectedTabFromPreferences()
+    {
         LevelTab restoreTab = LevelTab.Challenges;
         string savedTab = PlayerPrefs.GetString(LastLevelTabPrefKey, "Challenges");
         if (savedTab == "Custom") restoreTab = LevelTab.Custom;
         else if (savedTab == "Community") restoreTab = LevelTab.Community;
         SwitchTab(restoreTab);
-    }
-
-    void OnDisable()
-    {
-        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(false);
     }
 
     private void RefreshAll()
@@ -988,7 +1002,7 @@ public class LevelPanelController : MonoBehaviour
             if (tab == LevelTab.Community)
                 CommunityGameplayRunContext.ClearPending();
             phaseManager.CurrentLevelMode = previousMode;
-            error = "The selected word list could not be loaded.";
+            error = phaseManager.LastLoadError ?? "The selected word list could not be loaded.";
             return false;
         }
 
@@ -1048,6 +1062,8 @@ public class LevelPanelController : MonoBehaviour
 
     public void OnImport()
     {
+        PhaseManager phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null || phaseManager.IsPlayerDataDeletionInProgress) return;
         if (!CanAccessCustomListActions("Importing")) return;
         if (!CanImportLists)
         {
@@ -1060,55 +1076,98 @@ public class LevelPanelController : MonoBehaviour
             return;
         }
 
+        int requestGeneration = ++importRequestGeneration;
+        int requestSceneHandle = SceneManager.GetActiveScene().handle;
         var ext = new[] { new ExtensionFilter("Text Files", "txt") };
+        SynchronizationContext unityContext = SynchronizationContext.Current;
         StandaloneFileBrowser.OpenFilePanelAsync("Import Word List", "", ext, false, paths =>
         {
-            if (paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;
-            if (!CanAccessCustomListActions("Importing") || !CanImportLists) return;
-            if (IsCustomListLimitReached())
+            if (unityContext != null && SynchronizationContext.Current != unityContext)
             {
-                ShowLimitPrompt($"Maximum of {EffectiveMaxCustomLists} custom lists reached.");
+                unityContext.Post(_ => HandleImportSelection(paths, requestGeneration, requestSceneHandle), null);
                 return;
             }
 
-            var phaseManager = Services.Get<PhaseManager>();
-            if (phaseManager == null)
-            {
-                Debug.LogWarning("[LevelPanelController] PhaseManager is unavailable; the custom list was not copied.");
-                return;
-            }
-            if (!phaseManager.CanLoadWordList(new LevelWordListProvider(paths[0])))
-            {
-                Debug.LogWarning("[LevelPanelController] Chinese content is disabled; the custom list was not copied.");
-                return;
-            }
-
-            // Copy to custom levels directory
-            string fileName = Path.GetFileName(paths[0]);
-            string destDir = LevelWordListProvider.GetCustomDirectory();
-            if (!Directory.Exists(destDir))
-                Directory.CreateDirectory(destDir);
-            string destPath = Path.Combine(destDir, fileName);
-
-            // Avoid overwriting: append number if exists
-            if (File.Exists(destPath))
-            {
-                string nameWithoutExt = Path.GetFileNameWithoutExtension(fileName);
-                string extOnly = Path.GetExtension(fileName);
-                int n = 1;
-                do
-                {
-                    destPath = Path.Combine(destDir, $"{nameWithoutExt}_{n}{extOnly}");
-                    n++;
-                } while (File.Exists(destPath));
-            }
-
-            File.Copy(paths[0], destPath);
-
-            // Refresh
-            RefreshAll();
-            SwitchTab(LevelTab.Custom);
+            HandleImportSelection(paths, requestGeneration, requestSceneHandle);
         });
+    }
+
+    private bool IsCurrentImportRequest(int requestGeneration, int requestSceneHandle)
+    {
+        if (this == null) return false;
+
+        PhaseManager phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null) return false;
+        return LocalImportRequestGuard.IsCurrent(requestGeneration, importRequestGeneration,
+            requestSceneHandle, SceneManager.GetActiveScene().handle, isActiveAndEnabled,
+            phaseManager.IsPlayerDataDeletionInProgress);
+    }
+
+    private void HandleImportSelection(string[] paths, int requestGeneration, int requestSceneHandle)
+    {
+        if (!IsCurrentImportRequest(requestGeneration, requestSceneHandle)
+            || paths == null
+            || paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;
+        if (!CanAccessCustomListActions("Importing") || !CanImportLists) return;
+        if (IsCustomListLimitReached())
+        {
+            ShowLimitPrompt($"Maximum of {EffectiveMaxCustomLists} custom lists reached.");
+            return;
+        }
+
+        var phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null)
+        {
+            Debug.LogWarning("[LevelPanelController] PhaseManager is unavailable; the custom list was not copied.");
+            return;
+        }
+        var importProvider = new LevelWordListProvider(paths[0]);
+        if (!importProvider.IsValid)
+        {
+            Debug.LogWarning("[LevelPanelController] Import rejected: " + importProvider.LoadError);
+            ShowLimitPrompt(importProvider.LoadError);
+            return;
+        }
+        if (!phaseManager.CanLoadWordList(importProvider))
+        {
+            const string message = "Chinese content is disabled; the custom list was not copied.";
+            Debug.LogWarning("[LevelPanelController] " + message);
+            ShowLimitPrompt(message);
+            return;
+        }
+        if (!WordListLibraryService.TryValidateNewContent(
+            WordListLibraryContent.FromProvider(importProvider), out string contentError))
+        {
+            Debug.LogWarning("[LevelPanelController] Import rejected: " + contentError);
+            ShowLimitPrompt(contentError);
+            return;
+        }
+
+        // Copy to custom levels directory
+        string fileName = Path.GetFileName(paths[0]);
+        string destDir = LevelWordListProvider.GetCustomDirectory();
+        if (!Directory.Exists(destDir))
+            Directory.CreateDirectory(destDir);
+        string destPath = Path.Combine(destDir, fileName);
+
+        // Avoid overwriting: append number if exists
+        if (File.Exists(destPath))
+        {
+            string nameWithoutExt = Path.GetFileNameWithoutExtension(fileName);
+            string extOnly = Path.GetExtension(fileName);
+            int n = 1;
+            do
+            {
+                destPath = Path.Combine(destDir, $"{nameWithoutExt}_{n}{extOnly}");
+                n++;
+            } while (File.Exists(destPath));
+        }
+
+        File.Copy(paths[0], destPath);
+
+        // Refresh
+        RefreshAll();
+        SwitchTab(LevelTab.Custom);
     }
 
     public void OnExport()

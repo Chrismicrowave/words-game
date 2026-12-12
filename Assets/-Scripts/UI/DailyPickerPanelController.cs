@@ -24,7 +24,7 @@ public class DailyPickerPanelController : MonoBehaviour
 
     void OnEnable()
     {
-        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(true);
+        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(this, true);
         selectedProvider = null;
         selectedDateImage = null;
         if (loadBtn != null) loadBtn.interactable = false;
@@ -38,6 +38,12 @@ public class DailyPickerPanelController : MonoBehaviour
         }
         RefreshDateList(allProviders);
         ClearWordPreview();
+    }
+
+    void OnDisable()
+    {
+        if (Services.Get<InputHandler>() != null)
+            Services.Get<InputHandler>().SetGameplayBlocked(this, false);
     }
 
     private void LoadAllLists()
@@ -125,13 +131,11 @@ public class DailyPickerPanelController : MonoBehaviour
     {
         if (selectedProvider == null) return;
         OnListSelected?.Invoke(selectedProvider);
-        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(false);
         gameObject.SetActive(false);
     }
 
     public void Close()
     {
-        if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(false);
         gameObject.SetActive(false);
     }
 }

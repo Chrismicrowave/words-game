@@ -13,6 +13,11 @@ public class AudioSettingsController : MonoBehaviour
 
     void OnEnable()
     {
+        RefreshFromSettings();
+    }
+
+    public void RefreshFromSettings()
+    {
         _initializing = true;
 
         float master = Services.Get<SettingsManager>() != null

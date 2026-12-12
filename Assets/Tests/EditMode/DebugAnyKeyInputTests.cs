@@ -95,6 +95,33 @@ public sealed class DebugAnyKeyInputTests
         Assert.AreEqual(0, consumed);
     }
 
+    [Test]
+    public void ModalOwnersBlockGameplayWithoutStealingCompletionPanelConfirmation()
+    {
+        object settings = new object();
+        object completionPanel = new object();
+
+        input.SetGameplayBlocked(settings, true);
+        Assert.IsFalse(input.CanRunGameplayActions);
+        Assert.IsFalse(input.CanRunOwnedModalConfirmation(completionPanel));
+
+        input.SetGameplayBlocked(completionPanel, true, true);
+        input.SetGameplayBlocked(settings, false);
+        Assert.IsFalse(input.CanRunGameplayActions,
+            "Closing Settings must not clear the completion panel's block.");
+        Assert.IsTrue(input.CanRunOwnedModalConfirmation(completionPanel),
+            "The completion panel may handle Enter when it is the only modal owner.");
+        Assert.IsTrue(input.HasSoleOwnedModalConfirmation);
+
+        input.SetHubGameplayBlocked(true);
+        Assert.IsFalse(input.CanRunOwnedModalConfirmation(completionPanel),
+            "The Hub continues to suppress completion confirmation.");
+        input.SetHubGameplayBlocked(false);
+
+        input.SetGameplayBlocked(completionPanel, false);
+        Assert.IsTrue(input.CanRunGameplayActions);
+    }
+
     private bool TryConsume(bool anyKeyPressedThisFrame)
     {
         return (bool)tryConsumeDebugKeyDown.Invoke(input, new object[] { anyKeyPressedThisFrame });

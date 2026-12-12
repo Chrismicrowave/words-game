@@ -246,6 +246,45 @@ MonoBehaviour:
     m_Localized: Trending
     m_Metadata:
       m_Items: []
+  - m_Id: 52567517476937728
+    m_Localized: 'Delete
+
+      Player Data'
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657984
+    m_Localized: Delete player data?
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657985
+    m_Localized: This deletes the player name shared between Steam accounts under
+      this Windows user, Challenge progress and local word-list records, and all
+      custom or imported lists. You cannot restore these in-game. Settings, Steam
+      Community records and Workshop downloads stay.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657986
+    m_Localized: Deletion is unavailable now. No data was changed.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657987
+    m_Localized: Deletion failed; your data was restored. You may retry or cancel.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657988
+    m_Localized: Recovery was incomplete. The game is restarting. Check the local
+      save before playing again.
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657989
+    m_Localized: "Player data deleted. Restarting\u2026"
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535657990
+    m_Localized: "Player data deleted. The current Steam account could not be confirmed,
+      so its local achievements were kept. Restarting\u2026"
+    m_Metadata:
+      m_Items: []
   - m_Id: 52567517535658001
     m_Localized: Interface
     m_Metadata:
@@ -280,6 +319,58 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 52567517535658009
     m_Localized: Graphite
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658020
+    m_Localized: Colors
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658021
+    m_Localized: Background
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658022
+    m_Localized: Motion
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658023
+    m_Localized: Background color
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658024
+    m_Localized: Large text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658025
+    m_Localized: Small text
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658026
+    m_Localized: Classic
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658027
+    m_Localized: Left
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658028
+    m_Localized: Right
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658029
+    m_Localized: Opposite
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658030
+    m_Localized: Still
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658031
+    m_Localized: Off
+    m_Metadata:
+      m_Items: []
+  - m_Id: 52567517535658040
+    m_Localized: Original
     m_Metadata:
       m_Items: []
   references:

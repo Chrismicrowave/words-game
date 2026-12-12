@@ -22,9 +22,6 @@ namespace Words.UiMockups.WordListHub
         private const float InputHeight = 42f;
         private const float ButtonHeight = 30f;
 
-        private static readonly Color SelectedRowColor =
-            new Color(0.96855f, 0.75201f, 0.6853f, 1f);
-
         private sealed class WordRow
         {
             public GameObject root;
@@ -181,6 +178,7 @@ namespace Words.UiMockups.WordListHub
 
             if (form.wordsLabel != null)
                 form.wordsLabel.text = "Words · select one to edit";
+            var palette = InterfacePalette.Current;
             int wordCount = session != null ? session.Words.Count : 0;
             while (rows.Count < wordCount)
                 rows.Add(CreateRow());
@@ -198,7 +196,8 @@ namespace Words.UiMockups.WordListHub
                 string word = session.Words[i] ?? string.Empty;
                 row.label.text = string.IsNullOrWhiteSpace(word) ? "(empty)" : word;
                 bool selected = session.HasSelection && session.SelectedIndex == i;
-                row.background.color = selected ? SelectedRowColor : Color.clear;
+                row.background.color = selected ? palette.Selection : Color.clear;
+                row.label.color = palette.Ink;
                 RemoveRowListener(row);
                 ensureButtonSound?.Invoke(row.button);
                 row.onClick = () => selectWord?.Invoke(index);

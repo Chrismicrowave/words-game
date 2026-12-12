@@ -19,6 +19,7 @@ public class LevelCompletePanelController : MonoBehaviour
     [SerializeField] private WordListHubGameBridge wordListHubBridge;
 
     private bool panelActive;
+    private string displayedNextChallengeLoadError;
 
     void OnEnable()
     {
@@ -31,7 +32,10 @@ public class LevelCompletePanelController : MonoBehaviour
     void OnDisable()
     {
         if (Services.Get<InputHandler>() != null)
+        {
             Services.Get<InputHandler>().OnEnterPressed -= HandleEnter;
+            Services.Get<InputHandler>().SetGameplayBlocked(this, false);
+        }
         if (returnToChallengesButton != null)
             returnToChallengesButton.onClick.RemoveListener(ReturnToChallenges);
     }
@@ -39,6 +43,7 @@ public class LevelCompletePanelController : MonoBehaviour
     /// <summary>Called by GameCoordinator when a challenge is completed.</summary>
     public void Show(string levelName, int stars, float totalTime, int challengeIndex, int totalErrors)
     {
+        displayedNextChallengeLoadError = null;
         if (levelResultTMP != null)
             levelResultTMP.text = $"Level {challengeIndex + 1:D2} - {levelName}\ncleared!";
         if (starsTMP != null)
@@ -52,7 +57,7 @@ public class LevelCompletePanelController : MonoBehaviour
         panelActive = true;
 
         if (Services.Get<InputHandler>() != null)
-            Services.Get<InputHandler>().SetGameplayBlocked(true);
+            Services.Get<InputHandler>().SetGameplayBlocked(this, true, true);
     }
 
     public void ShowRecordPersistenceError(string error)
@@ -70,7 +75,7 @@ public class LevelCompletePanelController : MonoBehaviour
         GameCoordinator coordinator = FindAnyObjectByType<GameCoordinator>();
         InputHandler input = Services.Get<InputHandler>();
         if ((coordinator != null && coordinator.IsHubVisible)
-            || (input != null && input.IsHubGameplayBlocked))
+            || (input != null && !input.CanRunOwnedModalConfirmation(this)))
             return;
         LoadNextChallenge();
     }
@@ -80,7 +85,7 @@ public class LevelCompletePanelController : MonoBehaviour
     {
         panelActive = false;
         if (Services.Get<InputHandler>() != null)
-            Services.Get<InputHandler>().SetGameplayBlocked(false);
+            Services.Get<InputHandler>().SetGameplayBlocked(this, false);
         if (gameObject.activeSelf)
             gameObject.SetActive(false);
     }
@@ -94,19 +99,18 @@ public class LevelCompletePanelController : MonoBehaviour
 
     private void LoadNextChallenge()
     {
-        panelActive = false;
-        gameObject.SetActive(false);
-
-        if (Services.Get<InputHandler>() != null)
-            Services.Get<InputHandler>().SetGameplayBlocked(false);
-
         var phaseManager = Services.Get<PhaseManager>();
-        if (phaseManager == null) return;
+        if (phaseManager == null)
+        {
+            CloseResultPanel();
+            return;
+        }
 
         var currentProvider = phaseManager.ActiveProvider as LevelWordListProvider;
         string trackPrefix = ChallengeTrackResolver.GetTrackPrefixForChallengeProvider(currentProvider);
         if (trackPrefix == null)
         {
+            CloseResultPanel();
             Services.Get<GameStateManager>().TransitionTo(GameState.Idle);
             return;
         }
@@ -135,8 +139,7 @@ public class LevelCompletePanelController : MonoBehaviour
             if (!phaseManager.LoadWordList(challenges[nextIdx]))
             {
                 phaseManager.CurrentLevelMode = previousMode;
-                Debug.LogWarning("[LevelCompletePanelController] The next challenge is not allowed; returning to idle.");
-                Services.Get<GameStateManager>().TransitionTo(GameState.Idle);
+                ShowNextChallengeLoadError(phaseManager.LastLoadError);
                 return;
             }
 
@@ -146,8 +149,35 @@ public class LevelCompletePanelController : MonoBehaviour
         }
         else
         {
+            CloseResultPanel();
             Services.Get<GameStateManager>().TransitionTo(GameState.Idle);
+            return;
         }
+
+        CloseResultPanel();
+    }
+
+    private void ShowNextChallengeLoadError(string error)
+    {
+        string detail = string.IsNullOrWhiteSpace(error)
+            ? "The next challenge could not be loaded."
+            : error.Replace('<', '‹').Replace('>', '›');
+        if (levelResultTMP != null && displayedNextChallengeLoadError != detail)
+        {
+            levelResultTMP.text += "\n\nNext challenge unavailable: " + detail
+                + "\nReturn to Challenges to choose another list.";
+            displayedNextChallengeLoadError = detail;
+        }
+        Debug.LogWarning("[LevelCompletePanelController] " + detail);
+    }
+
+    private void CloseResultPanel()
+    {
+        panelActive = false;
+        if (gameObject.activeSelf)
+            gameObject.SetActive(false);
+        if (Services.Get<InputHandler>() != null)
+            Services.Get<InputHandler>().SetGameplayBlocked(this, false);
     }
 
     private int FindChallengeIndex(IWordListProvider provider, List<LevelWordListProvider> challenges)

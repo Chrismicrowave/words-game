@@ -1,9 +1,11 @@
 // Assets/-Scripts/GameCoordinator.cs
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Words.Community;
 
 public enum GameRunSourceKind
@@ -113,6 +115,10 @@ public class GameCoordinator : MonoBehaviour
     private bool hubTimerWasRunning;
     private Func<bool> debugKeyDownCallback;
     private CommunityGameplayRunIdentity activeCommunityRunIdentity;
+    private bool playerDataDeletionLocked;
+    private bool preventUnverifiedAchievementProfileRestore;
+    private static bool restartToFreshHubAfterPlayerDataDeletion;
+    private static bool protectUnverifiedAchievementProfileAfterDeletion;
 
     public event Action<GameRunCompletionSnapshot> RunCompleted;
     public bool IsHubVisible => hubVisible;
@@ -122,6 +128,12 @@ public class GameCoordinator : MonoBehaviour
 
     void Start()
     {
+        bool freshHubAfterPlayerDataDeletion = restartToFreshHubAfterPlayerDataDeletion;
+        restartToFreshHubAfterPlayerDataDeletion = false;
+        preventUnverifiedAchievementProfileRestore = freshHubAfterPlayerDataDeletion
+            && protectUnverifiedAchievementProfileAfterDeletion;
+        protectUnverifiedAchievementProfileAfterDeletion = false;
+
         Cursor.SetCursor(customCursor, cursorHotspot, CursorMode.Auto);
 
         wordEngine = new WordEngine();
@@ -170,10 +182,11 @@ public class GameCoordinator : MonoBehaviour
                 Application.persistentDataPath, "WordAchievementProfiles");
             wordAchievementProgress = new WordAchievementProgress(achievementProfileDirectory);
             string initialSteamId = GetCurrentWordAchievementUserId();
-            if (TryActivateWordAchievementProfile(initialSteamId))
+            if (!preventUnverifiedAchievementProfileRestore && TryActivateWordAchievementProfile(initialSteamId))
             {
                 boundWordAchievementUserId = initialSteamId;
-                SubmitWordAchievementProgress();
+                if (!freshHubAfterPlayerDataDeletion)
+                    SubmitWordAchievementProgress();
             }
         }
         catch (System.Exception exception)
@@ -184,7 +197,7 @@ public class GameCoordinator : MonoBehaviour
         }
 
         // Restore last played list — challenge or custom
-        string savedPath = PlayerPrefs.GetString("LevelPanel_LastPath", "");
+        string savedPath = freshHubAfterPlayerDataDeletion ? "" : PlayerPrefs.GetString("LevelPanel_LastPath", "");
         IWordListProvider target = null;
         LevelMode restoreMode = LevelMode.Challenge;
 
@@ -232,7 +245,7 @@ public class GameCoordinator : MonoBehaviour
         }
 
         // Fallback: first challenge, or default word list
-        if (target == null)
+        if (target == null && !freshHubAfterPlayerDataDeletion)
         {
             string preferredTrack = GetPreferredChallengeTrackPrefix(phaseManager.AllowChineseAndMixed);
             var challenges = ChallengeTrackResolver.FilterByTrack(
@@ -287,6 +300,14 @@ public class GameCoordinator : MonoBehaviour
 
         // Start the first phase
         uiController.Initialize(wordEngine);
+        if (freshHubAfterPlayerDataDeletion)
+        {
+            Services.Get<GameStateManager>().TransitionTo(GameState.Idle);
+            SetHubVisible(true);
+            StartCoroutine(ShowChallengesAfterPlayerDataDeletionRestart());
+            return;
+        }
+
         if (!loadedWordList)
         {
             Debug.LogWarning("[GameCoordinator] No allowed word list is available; remaining idle instead of starting an empty game.");
@@ -310,7 +331,7 @@ public class GameCoordinator : MonoBehaviour
                 Services.Get<TimerSystem>().ResumeFromOverlay(false);
         }
 
-        if (wordAchievementProgress != null && wordAchievementProgress.HasPendingPersistence
+        if (!playerDataDeletionLocked && wordAchievementProgress != null && wordAchievementProgress.HasPendingPersistence
             && !wordAchievementProgress.RetryPersistence())
         {
             LogWordAchievementStorageWarning("Pending progress could not be saved during shutdown. "
@@ -371,6 +392,8 @@ public class GameCoordinator : MonoBehaviour
 
     void Update()
     {
+        if (playerDataDeletionLocked)
+            return;
         TryInitializeWordAchievementPlatform();
 
         if (steamClientSession != null && steamClientSession.IsInitialized)
@@ -443,6 +466,10 @@ public class GameCoordinator : MonoBehaviour
         }
 
         string currentSteamId = GetCurrentWordAchievementUserId();
+        if (preventUnverifiedAchievementProfileRestore && string.IsNullOrEmpty(currentSteamId))
+            return;
+        if (!string.IsNullOrEmpty(currentSteamId))
+            preventUnverifiedAchievementProfileRestore = false;
         bool identityChanged = !string.IsNullOrEmpty(currentSteamId)
             && !string.Equals(currentSteamId, boundWordAchievementUserId, System.StringComparison.Ordinal);
         bool activationNeeded = identityChanged || !wordAchievementProfileReady;
@@ -464,7 +491,7 @@ public class GameCoordinator : MonoBehaviour
 
     private void HandleKeyAction(KeyCode key, bool isPressed)
     {
-        if (hubVisible) return;
+        if (playerDataDeletionLocked || hubVisible) return;
         var state = Services.Get<GameStateManager>().CurrentState;
 
         if (state != GameState.Playing)
@@ -503,6 +530,8 @@ public class GameCoordinator : MonoBehaviour
     private bool TryConsumeDebugAnyKeyDown()
     {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (playerDataDeletionLocked)
+            return false;
         GameConfigProfile profile = Services.Get<PhaseManager>()?.ActiveProfile;
         GameStateManager gameState = Services.Get<GameStateManager>();
         if (profile == null || !profile.debugAnyKeyCompletesWord
@@ -558,6 +587,8 @@ public class GameCoordinator : MonoBehaviour
 
     private void CompleteCurrentWord()
     {
+        if (playerDataDeletionLocked)
+            return;
         Services.Get<TimerSystem>().StopAndAccumulate();
         if (wordAchievementProgress != null && wordAchievementProfileReady)
         {
@@ -591,11 +622,15 @@ public class GameCoordinator : MonoBehaviour
 
     private void HandlePhaseFailed()
     {
+        if (playerDataDeletionLocked)
+            return;
         Services.Get<PhaseManager>()?.RecordFailure();
     }
 
     private void HandleAllPhasesCompleted()
     {
+        if (playerDataDeletionLocked)
+            return;
         if (Services.Get<PhaseManager>() == null) return;
 
         // Stop camera/keyboard shake effects from the last phase
@@ -793,7 +828,8 @@ public class GameCoordinator : MonoBehaviour
 
     private void HandleBackspace()
     {
-        if (hubVisible) return;
+        InputHandler input = Services.Get<InputHandler>();
+        if (playerDataDeletionLocked || hubVisible || (input != null && !input.CanRunGameplayActions)) return;
         var state = Services.Get<GameStateManager>().CurrentState;
         if (state == GameState.Playing || state == GameState.PhaseFailed)
         {
@@ -810,7 +846,8 @@ public class GameCoordinator : MonoBehaviour
 
     private void HandleEnter()
     {
-        if (hubVisible) return;
+        InputHandler input = Services.Get<InputHandler>();
+        if (playerDataDeletionLocked || hubVisible || (input != null && !input.CanRunGameplayActions)) return;
         if (Services.Get<GameStateManager>().CurrentState != GameState.PhaseComplete)
             return;
 
@@ -1011,6 +1048,8 @@ public class GameCoordinator : MonoBehaviour
 
     private void HandleWordListChanged()
     {
+        if (playerDataDeletionLocked)
+            return;
         PhaseManager phaseManager = Services.Get<PhaseManager>();
         IWordListProvider provider = phaseManager?.ActiveProvider;
         if (provider is CommunityWordListProvider communityProvider)
@@ -1065,6 +1104,8 @@ public class GameCoordinator : MonoBehaviour
     // Called from UI button
     public void ResetGame()
     {
+        if (playerDataDeletionLocked)
+            return;
         Services.Get<PhaseManager>().ResetToBeginning();
         LoadCurrentPhase();
         Services.Get<TimerSystem>().ResetAll();
@@ -1075,5 +1116,92 @@ public class GameCoordinator : MonoBehaviour
     public void CloseGame()
     {
         Application.Quit();
+    }
+
+    /// <summary>
+    /// Deletes the machine-shared local player data after the Settings UI has obtained confirmation.
+    /// Steam-account achievement data is included only when the active profile identity is verified.
+    /// </summary>
+    public GameResetResult DeleteCurrentLocalPlayerData()
+    {
+        if (playerDataDeletionLocked)
+        {
+            return GameResetResult.CreateFailure(
+                "A player data deletion is already in progress.", rollbackSucceeded: true);
+        }
+
+        playerDataDeletionLocked = true;
+        PhaseManager phaseManager = Services.Get<PhaseManager>();
+        phaseManager?.SetPlayerDataDeletionInProgress(true);
+        string verifiedAchievementProfileId = GetVerifiedAchievementProfileIdForDeletion();
+        GameResetResult result;
+        try
+        {
+            result = GameDataResetService.DeletePlayerData(verifiedAchievementProfileId);
+        }
+        catch (Exception exception)
+        {
+            result = GameResetResult.CreateFailure(
+                "Player data deletion could not start: " + exception.GetType().Name + ": " + exception.Message,
+                rollbackSucceeded: true,
+                localAchievementProfileSkipped: string.IsNullOrEmpty(verifiedAchievementProfileId));
+        }
+
+        if (result.Succeeded || !result.RollbackSucceeded)
+        {
+            SetHubVisible(true);
+            restartToFreshHubAfterPlayerDataDeletion = true;
+            protectUnverifiedAchievementProfileAfterDeletion = result.LocalAchievementProfileSkipped;
+            StartCoroutine(ReloadAfterPlayerDataDeletion());
+        }
+        else
+        {
+            playerDataDeletionLocked = false;
+            phaseManager?.SetPlayerDataDeletionInProgress(false);
+        }
+
+        return result;
+    }
+
+    private string GetVerifiedAchievementProfileIdForDeletion()
+    {
+        if (!wordAchievementProfileReady || wordAchievementProgress == null)
+            return null;
+
+        string activeProfileId = wordAchievementProgress.ActiveProfileId;
+        string currentSteamId = GetCurrentWordAchievementUserId();
+        if (string.Equals(activeProfileId, "unbound", StringComparison.Ordinal)
+            && string.IsNullOrEmpty(boundWordAchievementUserId)
+            && string.IsNullOrEmpty(currentSteamId))
+            return "unbound";
+
+        bool alreadyBoundToActiveProfile = !string.IsNullOrEmpty(boundWordAchievementUserId)
+            && string.Equals(activeProfileId, boundWordAchievementUserId, StringComparison.Ordinal);
+        bool currentIdentityMatchesBinding = string.IsNullOrEmpty(currentSteamId)
+            || string.Equals(boundWordAchievementUserId, currentSteamId, StringComparison.Ordinal);
+        if (alreadyBoundToActiveProfile && currentIdentityMatchesBinding)
+            return activeProfileId;
+
+        return null;
+    }
+
+    private IEnumerator ReloadAfterPlayerDataDeletion()
+    {
+        yield return new WaitForSecondsRealtime(1.5f);
+        Scene activeScene = SceneManager.GetActiveScene();
+        if (activeScene.buildIndex >= 0)
+            SceneManager.LoadScene(activeScene.buildIndex);
+        else if (!string.IsNullOrEmpty(activeScene.name))
+            SceneManager.LoadScene(activeScene.name);
+    }
+
+    private IEnumerator ShowChallengesAfterPlayerDataDeletionRestart()
+    {
+        yield return null;
+        WordListHubGameBridge bridge = FindFirstObjectByType<WordListHubGameBridge>(FindObjectsInactive.Include);
+        if (bridge != null)
+            bridge.ShowChallenges();
+        else
+            Debug.LogWarning("[GameCoordinator] The fresh local data reset completed, but the Word List Hub bridge is unavailable.");
     }
 }

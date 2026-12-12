@@ -169,6 +169,10 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
         deleteKey(KeyCRTFilter);
         deleteKey(AppearanceSettings.InterfaceKey);
         deleteKey(AppearanceSettings.KeyboardKey);
+        deleteKey(BackdropSettings.MotionKey);
+        deleteKey(BackdropSettings.ColorKey);
+        deleteKey(BackdropSettings.LargeKey);
+        deleteKey(BackdropSettings.SmallKey);
         deleteKey(KeyScreenShake);
         deleteKey(KeyShowPinyin);
         deleteKey(KeyUILanguage);

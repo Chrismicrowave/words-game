@@ -13,6 +13,7 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
     private WordListLibraryService wordListLibrary;
     private bool subscribedToLibrary;
     private bool committingLocalMutation;
+    private bool playerDataDeletionInProgress;
     private List<string> words = new List<string>();
     private List<ChineseWordEntry> chineseWords = new List<ChineseWordEntry>();
     private List<MixedWordEntry> mixedWords = new List<MixedWordEntry>();
@@ -21,6 +22,7 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
     public string CurrentWord => (CurrentPhaseIndex < words.Count) ? words[CurrentPhaseIndex] : "";
     public int TotalPhases => words.Count;
     public bool HasMorePhases => CurrentPhaseIndex < words.Count - 1;
+    public bool IsPlayerDataDeletionInProgress => playerDataDeletionInProgress;
     public IWordListProvider ActiveProvider => activeProvider;
     public IReadOnlyList<string> Words => words;
     public LanguageMode CurrentLanguageMode => activeProvider != null ? activeLanguageMode : LanguageMode.English;
@@ -39,7 +41,23 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
     public bool HasReachedWordLimit => ActiveProfile != null
         && ActiveProfile.maxWordsPerList > 0
         && words.Count >= ActiveProfile.maxWordsPerList;
-    public LevelMode CurrentLevelMode { get; set; } = LevelMode.Challenge;
+    private LevelMode currentLevelMode = LevelMode.Challenge;
+    public LevelMode CurrentLevelMode
+    {
+        get => currentLevelMode;
+        set
+        {
+            if (currentLevelMode == value) return;
+            currentLevelMode = value;
+            OnLevelModeChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Challenge mode and shipped Challenge sources keep their authored order.</summary>
+    public bool IsChallengeOrderLocked => CurrentLevelMode == LevelMode.Challenge
+        || (activeProvider is LevelWordListProvider levelProvider
+            && LevelWordListProvider.IsChallengeFilePath(levelProvider.FilePath));
+    public bool CanJumpToPhase => !IsChallengeOrderLocked;
 
     private static string GetSelectedLocaleCode()
     {
@@ -62,6 +80,11 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
 
     public event Action<string> OnPhaseWordChanged;
     public event Action OnWordListChanged;
+    public event Action OnLevelModeChanged;
+    public event Action<string> OnWordListLoadWarning;
+
+    public string LastLoadError { get; private set; }
+    public string LastLoadWarning { get; private set; }
 
     protected override void Awake()
     {
@@ -91,17 +114,40 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
         {
             if (subscribedToLibrary)
                 wordListLibrary.ContentChanged -= HandleLibraryContentChanged;
-            if (activeProvider is LevelWordListProvider levelProvider)
+            if (!playerDataDeletionInProgress && activeProvider is LevelWordListProvider levelProvider)
                 wordListLibrary.ClearActiveProvider(levelProvider);
         }
+    }
+
+    public void SetPlayerDataDeletionInProgress(bool inProgress)
+    {
+        playerDataDeletionInProgress = inProgress;
     }
 
     /// <summary>Returns false without changing the active list when Chinese content is disabled.</summary>
     public bool LoadWordList(IWordListProvider provider)
     {
+        if (playerDataDeletionInProgress)
+        {
+            LastLoadError = "Local player data deletion is in progress; the active list cannot be changed.";
+            return false;
+        }
+
+        LastLoadError = null;
+        LastLoadWarning = null;
         if (!CanLoadWordList(provider))
         {
-            Debug.LogWarning("[PhaseManager] Chinese and mixed word lists are disabled; keeping the current list.");
+            LastLoadError = "Chinese and mixed word lists are disabled; the current list was kept.";
+            Debug.LogWarning("[PhaseManager] " + LastLoadError);
+            return false;
+        }
+
+        if (!TryPrepareWordList(provider, out LanguageMode mode, out List<string> preparedWords,
+            out List<ChineseWordEntry> preparedChinese, out List<MixedWordEntry> preparedMixed,
+            out string warning, out string error))
+        {
+            LastLoadError = error;
+            Debug.LogWarning("[PhaseManager] " + error);
             return false;
         }
 
@@ -113,95 +159,152 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
             wordListLibrary.ClearActiveProvider(previousProvider);
 
         activeProvider = provider;
-        LanguageMode mode = provider.LanguageMode;
         activeLanguageMode = mode;
-        words = provider.GetWords();
-        chineseWords = provider.GetChineseWords() ?? new List<ChineseWordEntry>();
-        mixedWords = provider.GetMixedWords() ?? new List<MixedWordEntry>();
+        words = preparedWords;
+        chineseWords = preparedChinese;
+        mixedWords = preparedMixed;
 
         if (wordListLibrary != null && provider is LevelWordListProvider levelProvider)
             wordListLibrary.SetActiveProvider(levelProvider);
 
         ResetErrors(); // fresh session, clear failure count
-
-        // For Chinese/Mixed lists, populate words from display strings so TotalPhases is correct
-        if (mode == LanguageMode.Chinese && chineseWords.Count > 0)
-        {
-            words = new List<string>();
-            foreach (var cw in chineseWords)
-                words.Add(cw.display);
-        }
-        else if (mode == LanguageMode.Mixed && mixedWords.Count > 0)
-        {
-            words = new List<string>();
-            foreach (var mw in mixedWords)
-            {
-                // Build a display string from segments for the phase list
-                var sb = new System.Text.StringBuilder();
-                foreach (var seg in mw.segments)
-                {
-                    if (seg.type == "english") sb.Append(seg.text);
-                    else if (seg.entries != null)
-                        foreach (var e in seg.entries) sb.Append(e.character);
-                }
-                words.Add(sb.ToString());
-            }
-        }
-
-        // Filter out over-long words
-        if (mode == LanguageMode.English)
-        {
-            words = DisplayWidthUtil.FilterWords(words, LanguageMode.English);
-        }
-        else if (mode == LanguageMode.Mixed)
-        {
-            if (mixedWords.Count > 0)
-            {
-                var filteredWords = new List<string>();
-                var filteredMixed = new List<MixedWordEntry>();
-                for (int i = 0; i < words.Count && i < mixedWords.Count; i++)
-                {
-                    if (!DisplayWidthUtil.IsOverLimit(words[i], LanguageMode.Mixed))
-                    {
-                        filteredWords.Add(words[i]);
-                        filteredMixed.Add(mixedWords[i]);
-                    }
-                }
-                words = filteredWords;
-                mixedWords = filteredMixed;
-            }
-            else
-            {
-                words = DisplayWidthUtil.FilterWords(words, LanguageMode.Mixed);
-            }
-        }
-        else if (mode == LanguageMode.Chinese)
-        {
-            if (chineseWords.Count > 0)
-            {
-                var filteredWords = new List<string>();
-                var filteredChinese = new List<ChineseWordEntry>();
-                for (int i = 0; i < words.Count && i < chineseWords.Count; i++)
-                {
-                    if (!DisplayWidthUtil.IsOverLimit(words[i], LanguageMode.Chinese))
-                    {
-                        filteredWords.Add(words[i]);
-                        filteredChinese.Add(chineseWords[i]);
-                    }
-                }
-                words = filteredWords;
-                chineseWords = filteredChinese;
-            }
-            else
-            {
-                words = DisplayWidthUtil.FilterWords(words, LanguageMode.Chinese);
-            }
-        }
-
         CurrentPhaseIndex = 0;
+        LastLoadWarning = warning;
         OnWordListChanged?.Invoke();
         OnPhaseWordChanged?.Invoke(CurrentWord);
+        if (!string.IsNullOrEmpty(LastLoadWarning))
+        {
+            Debug.LogWarning("[PhaseManager] " + LastLoadWarning);
+            OnWordListLoadWarning?.Invoke(LastLoadWarning);
+        }
         return true;
+    }
+
+    private static bool TryPrepareWordList(IWordListProvider provider, out LanguageMode mode,
+        out List<string> playableWords, out List<ChineseWordEntry> playableChinese,
+        out List<MixedWordEntry> playableMixed, out string warning, out string error)
+    {
+        mode = provider != null ? provider.LanguageMode : LanguageMode.English;
+        playableWords = new List<string>();
+        playableChinese = new List<ChineseWordEntry>();
+        playableMixed = new List<MixedWordEntry>();
+        warning = null;
+        error = null;
+
+        if (provider == null)
+        {
+            error = "The selected word list is unavailable; the current list was kept.";
+            return false;
+        }
+        if (!Enum.IsDefined(typeof(LanguageMode), mode))
+        {
+            error = "The selected word list declares an unsupported language; the current list was kept.";
+            return false;
+        }
+        if (provider is LevelWordListProvider levelProvider && !levelProvider.IsValid)
+        {
+            error = string.IsNullOrWhiteSpace(levelProvider.LoadError)
+                ? "The selected word list is invalid; the current list was kept."
+                : levelProvider.LoadError + " The current list was kept.";
+            return false;
+        }
+
+        List<string> sourceWords = provider.GetWords() ?? new List<string>();
+        List<ChineseWordEntry> sourceChinese = provider.GetChineseWords() ?? new List<ChineseWordEntry>();
+        List<MixedWordEntry> sourceMixed = provider.GetMixedWords() ?? new List<MixedWordEntry>();
+        bool hasChineseStructure = mode == LanguageMode.Chinese && sourceChinese.Count > 0;
+        bool hasMixedStructure = mode == LanguageMode.Mixed && sourceMixed.Count > 0;
+        bool maySkipLegacyRows = provider.IsEditable;
+        var skipped = new List<string>();
+
+        if (hasChineseStructure && sourceWords.Count > 0 && sourceWords.Count != sourceChinese.Count
+            && !maySkipLegacyRows)
+        {
+            error = "The selected Chinese list has mismatched display and pronunciation entries; the current list was kept.";
+            return false;
+        }
+        if (hasMixedStructure && sourceWords.Count > 0 && sourceWords.Count != sourceMixed.Count
+            && !maySkipLegacyRows)
+        {
+            error = "The selected mixed list has mismatched display and pronunciation entries; the current list was kept.";
+            return false;
+        }
+
+        int rowCount = hasChineseStructure ? sourceChinese.Count
+            : hasMixedStructure ? sourceMixed.Count
+            : sourceWords.Count;
+
+        for (int i = 0; i < rowCount; i++)
+        {
+            ChineseWordEntry chinese = hasChineseStructure ? sourceChinese[i] : null;
+            MixedWordEntry mixed = hasMixedStructure ? sourceMixed[i] : null;
+            string display = hasChineseStructure
+                ? chinese != null ? chinese.display : i < sourceWords.Count ? sourceWords[i] : string.Empty
+                : hasMixedStructure ? BuildMixedDisplay(mixed, i < sourceWords.Count ? sourceWords[i] : string.Empty)
+                : sourceWords[i];
+
+            string inputTarget = WordListInputRules.BuildTypeTarget(display, mode, chinese, mixed);
+            bool tooWide = DisplayWidthUtil.IsOverLimit(display, mode);
+            bool hasPlayableStep = WordListInputRules.HasPlayableInput(inputTarget);
+            if (tooWide || !hasPlayableStep)
+            {
+                string reason = tooWide ? "over the display-width limit" : "has no playable letter or digit key";
+                if (tooWide && !hasPlayableStep)
+                    reason = "over the display-width limit and has no playable key";
+                if (!maySkipLegacyRows)
+                {
+                    error = "The selected word list entry " + (i + 1) + " " + reason
+                        + "; the current list was kept.";
+                    return false;
+                }
+                skipped.Add("entry " + (i + 1) + " " + reason);
+                continue;
+            }
+
+            playableWords.Add(display);
+            if (hasChineseStructure) playableChinese.Add(chinese);
+            if (hasMixedStructure) playableMixed.Add(mixed);
+        }
+
+        if (hasChineseStructure && sourceWords.Count > 0 && sourceWords.Count != sourceChinese.Count)
+            skipped.Add("unmatched Chinese display/pronunciation entries");
+        if (hasMixedStructure && sourceWords.Count > 0 && sourceWords.Count != sourceMixed.Count)
+            skipped.Add("unmatched mixed display/pronunciation entries");
+
+        if (playableWords.Count == 0)
+        {
+            error = "No playable entries remain after the width and key checks; the current list was kept.";
+            return false;
+        }
+
+        if (skipped.Count > 0)
+        {
+            int shown = Math.Min(skipped.Count, 6);
+            string details = string.Join(", ", skipped.GetRange(0, shown));
+            if (skipped.Count > shown)
+                details += ", and " + (skipped.Count - shown) + " more";
+            warning = "This saved local list has skipped " + details
+                + ". The entries were skipped while loading and remain in the source file.";
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static string BuildMixedDisplay(MixedWordEntry mixed, string fallback)
+    {
+        if (mixed?.segments == null) return fallback ?? string.Empty;
+        var display = new System.Text.StringBuilder();
+        foreach (MixedSegmentData segment in mixed.segments)
+        {
+            if (segment == null) continue;
+            if (segment.type == "english")
+                display.Append(segment.text);
+            else if (segment.entries != null)
+                foreach (ChinesePhaseEntry entry in segment.entries)
+                    if (entry != null) display.Append(entry.character);
+        }
+        return display.ToString();
     }
 
     /// <summary>Checks provider content rather than its declared mode so English-only mixed data remains usable.</summary>
@@ -356,13 +459,13 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
         OnPhaseWordChanged?.Invoke(CurrentWord);
     }
 
-    public void JumpToPhase(int index)
+    public bool JumpToPhase(int index)
     {
-        if (index >= 0 && index < words.Count)
-        {
-            CurrentPhaseIndex = index;
-            OnPhaseWordChanged?.Invoke(CurrentWord);
-        }
+        if (!CanJumpToPhase || index < 0 || index >= words.Count) return false;
+
+        CurrentPhaseIndex = index;
+        OnPhaseWordChanged?.Invoke(CurrentWord);
+        return true;
     }
 
     public bool AddPhase(string word, int index = 0)
@@ -452,7 +555,7 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
 
     public bool MovePhase(int fromIndex, int toIndex)
     {
-        if (!CanEditLists || !CanModifyCurrentList()) return false;
+        if (IsChallengeOrderLocked || !CanEditLists || !CanModifyCurrentList()) return false;
         if (fromIndex < 0 || fromIndex >= words.Count) return false;
         if (toIndex < 0 || toIndex >= words.Count) return false;
 
@@ -522,6 +625,12 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
     private bool TryPersistCurrentContent(bool publishChange, out string error,
         WordListLibraryContent contentOverride = null)
     {
+        if (playerDataDeletionInProgress)
+        {
+            error = "Local player data deletion is in progress; list edits cannot be saved.";
+            return false;
+        }
+
         error = null;
         if (!AllowChineseAndMixed && CurrentListContainsHan())
         {

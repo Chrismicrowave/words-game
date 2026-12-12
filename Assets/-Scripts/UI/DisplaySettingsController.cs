@@ -24,56 +24,79 @@ public class DisplaySettingsController : MonoBehaviour
 
     void OnEnable()
     {
-        _initializing = true;
+        BindToggleListeners();
+        RefreshFromSettings();
+    }
 
-        fullscreenToggle.onValueChanged.RemoveListener(OnFullscreenChanged);
-        crtToggle.onValueChanged.RemoveListener(OnCRTChanged);
-
-        bool fs = Services.Get<SettingsManager>() != null
-            ? Services.Get<SettingsManager>().Fullscreen
-            : PlayerPrefs.GetInt(SettingsManager.KeyFullscreen, 0) == 1;
-
-        bool crt = Services.Get<SettingsManager>() != null
-            ? Services.Get<SettingsManager>().CRTFilter
-            : PlayerPrefs.GetInt(SettingsManager.KeyCRTFilter, 1) == 1;
-
-        bool ss = Services.Get<SettingsManager>() != null
-         ? Services.Get<SettingsManager>().ScreenShake
-         : PlayerPrefs.GetInt(SettingsManager.KeyScreenShake, 1) == 1;
-
-        _resIndex = Services.Get<SettingsManager>() != null
-            ? Services.Get<SettingsManager>().ResolutionIndex
-            : PlayerPrefs.GetInt(SettingsManager.KeyResolution, 1);
-
-        fullscreenToggle.isOn = fs;
-        crtToggle.isOn = crt;
-        screenshakeToggle.isOn = ss;
+    private void BindToggleListeners()
+    {
+        if (fullscreenToggle != null)
+        {
+            fullscreenToggle.onValueChanged.RemoveListener(OnFullscreenChanged);
+            fullscreenToggle.onValueChanged.AddListener(OnFullscreenChanged);
+        }
+        if (crtToggle != null)
+        {
+            crtToggle.onValueChanged.RemoveListener(OnCRTChanged);
+            crtToggle.onValueChanged.AddListener(OnCRTChanged);
+        }
+        if (screenshakeToggle != null)
+        {
+            screenshakeToggle.onValueChanged.RemoveListener(OnScreenShakeChanged);
+            screenshakeToggle.onValueChanged.AddListener(OnScreenShakeChanged);
+        }
 
         if (showPinyinToggle != null)
         {
             showPinyinToggle.onValueChanged.RemoveListener(OnShowPinyinChanged);
-            bool pinyin = Services.Get<SettingsManager>() != null
-                ? Services.Get<SettingsManager>().ShowPinyin
-                : PlayerPrefs.GetInt(SettingsManager.KeyShowPinyin, 1) == 1;
-            showPinyinToggle.isOn = pinyin;
             showPinyinToggle.onValueChanged.AddListener(OnShowPinyinChanged);
         }
-
-        RefreshResolutionLabel();
-
-        fullscreenToggle.onValueChanged.AddListener(OnFullscreenChanged);
-        crtToggle.onValueChanged.AddListener(OnCRTChanged);
-        screenshakeToggle.onValueChanged.AddListener(OnScreenShakeChanged);
 
         if (languageDropdown != null)
         {
             languageDropdown.onValueChanged.RemoveListener(OnLanguageChanged);
-            string currentCode = Services.Get<SettingsManager>() != null
-                ? Services.Get<SettingsManager>().UILanguageCode
-                : PlayerPrefs.GetString(SettingsManager.KeyUILanguage, "en");
-            languageDropdown.SetValueWithoutNotify(currentCode == "zh-Hans" ? 1 : 0);
             languageDropdown.onValueChanged.AddListener(OnLanguageChanged);
         }
+    }
+
+    public void RefreshFromSettings()
+    {
+        _initializing = true;
+
+        SettingsManager settings = Services.Get<SettingsManager>();
+        bool fs = settings != null
+            ? settings.Fullscreen
+            : PlayerPrefs.GetInt(SettingsManager.KeyFullscreen, 0) == 1;
+        bool crt = settings != null
+            ? settings.CRTFilter
+            : PlayerPrefs.GetInt(SettingsManager.KeyCRTFilter, 1) == 1;
+        bool ss = settings != null
+            ? settings.ScreenShake
+            : PlayerPrefs.GetInt(SettingsManager.KeyScreenShake, 1) == 1;
+        bool pinyin = settings != null
+            ? settings.ShowPinyin
+            : PlayerPrefs.GetInt(SettingsManager.KeyShowPinyin, 1) == 1;
+
+        _resIndex = settings != null
+            ? settings.ResolutionIndex
+            : PlayerPrefs.GetInt(SettingsManager.KeyResolution, 1);
+
+        fullscreenToggle?.SetIsOnWithoutNotify(fs);
+        crtToggle?.SetIsOnWithoutNotify(crt);
+        screenshakeToggle?.SetIsOnWithoutNotify(ss);
+        showPinyinToggle?.SetIsOnWithoutNotify(pinyin);
+
+        string currentCode = settings != null
+            ? settings.UILanguageCode
+            : PlayerPrefs.GetString(SettingsManager.KeyUILanguage, "en");
+        languageDropdown?.SetValueWithoutNotify(currentCode == "zh-Hans" ? 1 : 0);
+
+        RefreshResolutionLabel();
+        chineseDisplay?.SetPinyinVisible(pinyin);
+
+        var locale = UnityEngine.Localization.Settings.LocalizationSettings.AvailableLocales.GetLocale(currentCode);
+        if (locale != null)
+            UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocale = locale;
 
         _initializing = false;
     }

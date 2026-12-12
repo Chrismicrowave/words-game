@@ -3,11 +3,13 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using SFB;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Localization.Settings;
+using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
 
@@ -47,6 +49,19 @@ public class UIController : MonoBehaviour
     [Header("Settings")]
     [SerializeField] private SettingsPanelController settingsPanel;
 
+    private PhaseManager phaseNavigationManager;
+    private PhaseManager wordListWarningManager;
+    private Button challengeJumpButton;
+    private Button challengeMoveUpButton;
+    private Button challengeMoveDownButton;
+    private bool challengeOrderButtonsResolved;
+    private bool challengeOrderButtonsHaveBaseline;
+    private bool challengeJumpButtonBaseline;
+    private bool challengeMoveUpButtonBaseline;
+    private bool challengeMoveDownButtonBaseline;
+    private bool hasAppliedChallengeOrderState;
+    private bool lastChallengeOrderState;
+
     [Header("Import / Export")]
     [SerializeField] private Button importBtn;
     [SerializeField] private Button exportBtn;
@@ -68,7 +83,6 @@ public class UIController : MonoBehaviour
     [FormerlySerializedAs("demoPromptDuration")]
     [SerializeField] private float limitPromptDuration = 2f;
 
-    private const int    MaxWordLength    = 140;
     private const string WordsPanelPrefKey = "WordsPanelOn";
     private const string TimerPanelPrefKey = "TimerPanelOn";
     private const string InfoPanelPrefKey  = "InfoPanelOn";
@@ -76,11 +90,14 @@ public class UIController : MonoBehaviour
     private WordEngine wordEngine;
     private SettingsManager actionPromptSettings;
     private Coroutine deleteAnimCoroutine;
+    private int importRequestGeneration;
     private Color matchedTextOriginalColor;
     private Color phaseInputTextOriginalColor;
 
     void OnEnable()
     {
+        BindPhaseNavigationManager();
+        BindWordListLoadWarning();
         if (Services.Get<GameStateManager>() != null)
         {
             Services.Get<GameStateManager>().OnStepProcessed     += HandleStepProcessed;
@@ -94,6 +111,15 @@ public class UIController : MonoBehaviour
 
     void OnDisable()
     {
+        importRequestGeneration++;
+        UnbindWordListLoadWarning();
+        if (phaseNavigationManager != null)
+        {
+            phaseNavigationManager.OnWordListChanged -= RefreshChallengeOrderButtons;
+            phaseNavigationManager.OnLevelModeChanged -= RefreshChallengeOrderButtons;
+            phaseNavigationManager = null;
+        }
+
         if (Services.Get<GameStateManager>() != null)
         {
             Services.Get<GameStateManager>().OnStepProcessed     -= HandleStepProcessed;
@@ -130,7 +156,11 @@ public class UIController : MonoBehaviour
             if (exportBtn != null) exportBtn.gameObject.SetActive(LevelPanelController.Instance.ShouldShowExportButton);
         }
 
-        // Restore Words panel state
+        ApplyHudPanelPreferences();
+    }
+
+    private void ApplyHudPanelPreferences()
+    {
         if (wordsPanelAnim != null)
         {
             bool wordsOn = PlayerPrefs.GetInt(WordsPanelPrefKey, 0) == 1;
@@ -162,6 +192,7 @@ public class UIController : MonoBehaviour
     private void HandleActionPromptSettingsChanged()
     {
         ApplyActionPromptSetting();
+        ApplyHudPanelPreferences();
     }
 
     private void ApplyActionPromptSetting()
@@ -175,6 +206,7 @@ public class UIController : MonoBehaviour
 
     void OnDestroy()
     {
+        importRequestGeneration++;
         if (actionPromptSettings != null)
             actionPromptSettings.OnSettingsChanged -= HandleActionPromptSettingsChanged;
     }
@@ -186,6 +218,109 @@ public class UIController : MonoBehaviour
         if (phaseInputField != null)
             phaseInputTextOriginalColor = phaseInputField.textComponent.color;
         phaseListUIManager?.RefreshPhaseList();
+        BindPhaseNavigationManager();
+        RefreshChallengeOrderButtons();
+    }
+
+    private void BindPhaseNavigationManager()
+    {
+        PhaseManager currentManager = Services.Get<PhaseManager>();
+        if (phaseNavigationManager == currentManager)
+        {
+            RefreshChallengeOrderButtons();
+            return;
+        }
+
+        if (phaseNavigationManager != null)
+        {
+            phaseNavigationManager.OnWordListChanged -= RefreshChallengeOrderButtons;
+            phaseNavigationManager.OnLevelModeChanged -= RefreshChallengeOrderButtons;
+        }
+
+        phaseNavigationManager = currentManager;
+        if (phaseNavigationManager != null)
+        {
+            phaseNavigationManager.OnWordListChanged += RefreshChallengeOrderButtons;
+            phaseNavigationManager.OnLevelModeChanged += RefreshChallengeOrderButtons;
+        }
+
+        hasAppliedChallengeOrderState = false;
+        RefreshChallengeOrderButtons();
+    }
+
+    private void BindWordListLoadWarning()
+    {
+        PhaseManager currentManager = Services.Get<PhaseManager>();
+        if (wordListWarningManager == currentManager) return;
+
+        UnbindWordListLoadWarning();
+        wordListWarningManager = currentManager;
+        if (wordListWarningManager != null)
+            wordListWarningManager.OnWordListLoadWarning += HandleWordListLoadWarning;
+    }
+
+    private void UnbindWordListLoadWarning()
+    {
+        if (wordListWarningManager != null)
+            wordListWarningManager.OnWordListLoadWarning -= HandleWordListLoadWarning;
+        wordListWarningManager = null;
+    }
+
+    private void HandleWordListLoadWarning(string warning)
+    {
+        if (!string.IsNullOrWhiteSpace(warning))
+            ShowLimitPrompt(warning);
+    }
+
+    private void RefreshChallengeOrderButtons()
+    {
+        if (phaseNavigationManager == null) return;
+        if (!challengeOrderButtonsResolved)
+            ResolveChallengeOrderButtons();
+        if (!challengeOrderButtonsResolved) return;
+
+        bool canNavigate = phaseNavigationManager.CanJumpToPhase;
+        if (hasAppliedChallengeOrderState && lastChallengeOrderState == canNavigate) return;
+
+        challengeJumpButton.interactable = challengeJumpButtonBaseline && canNavigate;
+        challengeMoveUpButton.interactable = challengeMoveUpButtonBaseline && canNavigate;
+        challengeMoveDownButton.interactable = challengeMoveDownButtonBaseline && canNavigate;
+        lastChallengeOrderState = canNavigate;
+        hasAppliedChallengeOrderState = true;
+    }
+
+    private void ResolveChallengeOrderButtons()
+    {
+        if (phaseListUIManager == null) return;
+
+        Transform root = phaseListUIManager.transform.root;
+        if (root == null) return;
+
+        foreach (Button button in root.GetComponentsInChildren<Button>(true))
+        {
+            for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+            {
+                if (!object.ReferenceEquals(button.onClick.GetPersistentTarget(i), this)) continue;
+
+                string methodName = button.onClick.GetPersistentMethodName(i);
+                if (methodName == nameof(OnSwapPhaseClicked) && challengeJumpButton == null)
+                    challengeJumpButton = button;
+                else if (methodName == nameof(OnMovePhaseUpClicked) && challengeMoveUpButton == null)
+                    challengeMoveUpButton = button;
+                else if (methodName == nameof(OnMovePhaseDownClicked) && challengeMoveDownButton == null)
+                    challengeMoveDownButton = button;
+            }
+        }
+
+        challengeOrderButtonsResolved = challengeJumpButton != null
+            && challengeMoveUpButton != null
+            && challengeMoveDownButton != null;
+        if (!challengeOrderButtonsResolved || challengeOrderButtonsHaveBaseline) return;
+
+        challengeJumpButtonBaseline = challengeJumpButton.interactable;
+        challengeMoveUpButtonBaseline = challengeMoveUpButton.interactable;
+        challengeMoveDownButtonBaseline = challengeMoveDownButton.interactable;
+        challengeOrderButtonsHaveBaseline = true;
     }
 
     /// <summary>
@@ -332,20 +467,37 @@ public class UIController : MonoBehaviour
         string text = phaseInputField.text.Trim();
         if (string.IsNullOrEmpty(text)) return;
 
-        if (text.Length > MaxWordLength)
-            text = text.Substring(0, MaxWordLength);
-
         if (!phaseManager.AllowChineseAndMixed && PhaseManager.ContainsHanCharacters(text))
         {
-            Debug.LogWarning("[UIController] Chinese content is disabled; the word was not added.");
+            const string message = "Chinese content is disabled; the word was not added.";
+            Debug.LogWarning("[UIController] " + message);
+            ShowLimitPrompt(message);
             return;
         }
 
         if (PinyinLookup.ContainsChinese(text))
         {
+            if (DisplayWidthUtil.IsOverLimit(text, LanguageMode.Mixed))
+            {
+                WordListInputRules.TryValidatePlayableRow(text, string.Empty, LanguageMode.Mixed,
+                    phaseManager.TotalPhases + 1, out string displayError);
+                Debug.LogWarning("[UIController] " + displayError);
+                ShowLimitPrompt(displayError);
+                return;
+            }
+
             // Open pinyin confirmation popup for any text containing Chinese characters
             chineseDisplay?.ShowPinyinPopup(text, entry =>
             {
+                string display = BuildMixedDisplayWord(entry);
+                string target = WordListInputRules.BuildTypeTarget(display, LanguageMode.Mixed, mixedWord: entry);
+                if (!WordListInputRules.TryValidatePlayableRow(display, target, LanguageMode.Mixed,
+                    phaseManager.TotalPhases + 1, out string validationError))
+                {
+                    Debug.LogWarning("[UIController] " + validationError);
+                    ShowLimitPrompt(validationError);
+                    return;
+                }
                 if (!phaseManager.AddMixedPhase(entry)) return;
                 phaseManager.SaveCurrentList();
                 phaseInputField.text = "";
@@ -354,6 +506,14 @@ public class UIController : MonoBehaviour
         }
         else
         {
+            if (!WordListInputRules.TryValidatePlayableRow(text, text, phaseManager.CurrentLanguageMode,
+                phaseManager.TotalPhases + 1, out string validationError))
+            {
+                Debug.LogWarning("[UIController] " + validationError);
+                ShowLimitPrompt(validationError);
+                return;
+            }
+
             if (!phaseManager.AddPhase(text, 0))
             {
                 Debug.LogWarning("[UIController] The word list does not allow this entry; the word was not added.");
@@ -373,6 +533,22 @@ public class UIController : MonoBehaviour
         limitPrompt.SetActive(true);
         if (this.isActiveAndEnabled)
             StartCoroutine(HideLimitPrompt());
+    }
+
+    private static string BuildMixedDisplayWord(MixedWordEntry entry)
+    {
+        if (entry?.segments == null) return string.Empty;
+        var display = new StringBuilder();
+        foreach (MixedSegmentData segment in entry.segments)
+        {
+            if (segment == null) continue;
+            if (segment.type == "english")
+                display.Append(segment.text);
+            else if (segment.type == "chinese" && segment.entries != null)
+                foreach (ChinesePhaseEntry phase in segment.entries)
+                    if (phase != null) display.Append(phase.character);
+        }
+        return display.ToString();
     }
 
     private System.Collections.IEnumerator HideLimitPrompt()
@@ -398,7 +574,8 @@ public class UIController : MonoBehaviour
     public void OnSwapPhaseClicked()
     {
         if (phaseListUIManager == null || phaseListUIManager.SelectedPhaseIndex < 0) return;
-        Services.Get<PhaseManager>().JumpToPhase(phaseListUIManager.SelectedPhaseIndex);
+        PhaseManager phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null || !phaseManager.JumpToPhase(phaseListUIManager.SelectedPhaseIndex)) return;
         Services.Get<GameStateManager>().RaisePhaseRestarted();
         Services.Get<GameStateManager>().TransitionTo(GameState.Playing);
     }
@@ -497,44 +674,92 @@ public class UIController : MonoBehaviour
 
     public void OnImportClicked()
     {
+        PhaseManager phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null || phaseManager.IsPlayerDataDeletionInProgress) return;
+
+        int requestGeneration = ++importRequestGeneration;
+        int requestSceneHandle = SceneManager.GetActiveScene().handle;
         var ext = new[] { new ExtensionFilter("Text Files", "txt") };
+        SynchronizationContext unityContext = SynchronizationContext.Current;
         StandaloneFileBrowser.OpenFilePanelAsync("Import Word List", "", ext, false, paths =>
         {
-            if (paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;
-
-            var phaseManager = Services.Get<PhaseManager>();
-            if (phaseManager == null) return;
-            if (LevelPanelController.Instance != null && !LevelPanelController.Instance.CanImportLists)
+            if (unityContext != null && SynchronizationContext.Current != unityContext)
             {
-                Debug.LogWarning("[UIController] Importing custom lists is disabled by the active profile.");
-                return;
-            }
-            if (!phaseManager.AllowChineseAndMixed &&
-                !phaseManager.CanLoadWordList(new LevelWordListProvider(paths[0])))
-            {
-                Debug.LogWarning("[UIController] Chinese content is disabled; the imported list was not written or activated.");
+                unityContext.Post(_ => HandleImportSelection(paths, requestGeneration, requestSceneHandle), null);
                 return;
             }
 
-            var provider = TxtWordListImporter.ImportFromTxt(paths[0], phaseManager.CanLoadWordList);
-            if (provider == null)
-            {
-                Debug.LogWarning("[UIController] Import rejected; no files were written.");
-                return;
-            }
-            if (!phaseManager.LoadWordList(provider))
-            {
-                Debug.LogWarning("[UIController] The imported list could not be activated.");
-                return;
-            }
-
-            // Update tab manager state: set provider + persist path + mark active tab as mylist.
-            // Call these directly rather than through OnMyListTabClicked — the StandaloneFileBrowser
-            // async callback is not guaranteed to be on Unity's main thread on all platforms, so
-            // we keep the Unity API surface minimal and explicit.
-            wordListTabManager?.SetMyListProvider(provider);
-            wordListTabManager?.SaveMyListPath(provider.FilePath);
+            HandleImportSelection(paths, requestGeneration, requestSceneHandle);
         });
+    }
+
+    private bool IsCurrentImportRequest(int requestGeneration, int requestSceneHandle)
+    {
+        if (this == null) return false;
+
+        PhaseManager phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null) return false;
+        return LocalImportRequestGuard.IsCurrent(requestGeneration, importRequestGeneration,
+            requestSceneHandle, SceneManager.GetActiveScene().handle, isActiveAndEnabled,
+            phaseManager.IsPlayerDataDeletionInProgress);
+    }
+
+    private void HandleImportSelection(string[] paths, int requestGeneration, int requestSceneHandle)
+    {
+        if (!IsCurrentImportRequest(requestGeneration, requestSceneHandle)
+            || paths == null
+            || paths.Length == 0 || string.IsNullOrEmpty(paths[0])) return;
+
+        var phaseManager = Services.Get<PhaseManager>();
+        if (phaseManager == null) return;
+        if (LevelPanelController.Instance != null && !LevelPanelController.Instance.CanImportLists)
+        {
+            Debug.LogWarning("[UIController] Importing custom lists is disabled by the active profile.");
+            return;
+        }
+        if (!phaseManager.AllowChineseAndMixed &&
+            !phaseManager.CanLoadWordList(new LevelWordListProvider(paths[0])))
+        {
+            const string message = "Chinese content is disabled; the imported list was not written or activated.";
+            Debug.LogWarning("[UIController] " + message);
+            ShowLimitPrompt(message);
+            return;
+        }
+
+        FileWordListProvider provider;
+        string importError;
+        try
+        {
+            provider = TxtWordListImporter.ImportFromTxt(paths[0], out importError, phaseManager.CanLoadWordList);
+        }
+        catch (System.Exception exception)
+        {
+            string message = "The selected text file could not be read: " + exception.Message;
+            Debug.LogWarning("[UIController] " + message);
+            ShowLimitPrompt(message);
+            return;
+        }
+        if (provider == null)
+        {
+            string message = string.IsNullOrWhiteSpace(importError)
+                ? "The import was rejected; no files were written."
+                : importError + " No files were written.";
+            Debug.LogWarning("[UIController] " + message);
+            ShowLimitPrompt(message);
+            return;
+        }
+        if (!phaseManager.LoadWordList(provider))
+        {
+            string message = phaseManager.LastLoadError ?? "The imported list could not be activated.";
+            Debug.LogWarning("[UIController] " + message);
+            ShowLimitPrompt(message);
+            return;
+        }
+
+        // The browser callback may be off-thread, so HandleImportSelection first dispatches it
+        // to Unity's captured synchronization context before touching UI, services, or PlayerPrefs.
+        wordListTabManager?.SetMyListProvider(provider);
+        wordListTabManager?.SaveMyListPath(provider.FilePath);
     }
 
     public void OnExportClicked()
@@ -652,4 +877,16 @@ public class UIController : MonoBehaviour
         return LocalizationService.GetSmart("Gameplay", "Gameplay.ActionPrompt", args);
     }
 
+}
+
+internal static class LocalImportRequestGuard
+{
+    internal static bool IsCurrent(int requestGeneration, int activeGeneration,
+        int requestSceneHandle, int activeSceneHandle, bool ownerEnabled, bool deletionInProgress)
+    {
+        return ownerEnabled
+            && requestGeneration == activeGeneration
+            && requestSceneHandle == activeSceneHandle
+            && !deletionInProgress;
+    }
 }

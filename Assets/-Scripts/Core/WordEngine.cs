@@ -163,7 +163,7 @@ public class WordEngine
                 ? StepAction.Hold
                 : StepAction.Release;
 
-            KeyCode key = ParseKeyCode(letter);
+            KeyCode key = WordListInputRules.ParseKeyCode(letter);
             if (key != KeyCode.None)
             {
                 steps.Add(new Step
@@ -175,19 +175,6 @@ public class WordEngine
                 });
             }
         }
-    }
-
-    private KeyCode ParseKeyCode(string letter)
-    {
-        if (letter.Length == 1 && char.IsDigit(letter[0]))
-        {
-            return KeyCode.Alpha0 + (letter[0] - '0');
-        }
-
-        if (Enum.TryParse(letter, out KeyCode key))
-            return key;
-
-        return KeyCode.None;
     }
 
     public StepResult ProcessInput(KeyCode key, bool isPressed)

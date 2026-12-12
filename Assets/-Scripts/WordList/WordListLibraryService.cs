@@ -408,7 +408,10 @@ public sealed class WordListLibraryService
             error = source.LoadError;
             return false;
         }
-        return TryDuplicateProvider(source, out item, out error);
+        if (!TryValidateContent(WordListLibraryContent.FromProvider(source),
+            out WordListLibraryContent normalizedContent, out error))
+            return false;
+        return TryCreateList(source.DisplayName, normalizedContent, out item, out error);
     }
 
     public bool TryDuplicateList(string localListId, out WordListLibraryItem item, out string error)
@@ -1296,9 +1299,45 @@ public sealed class WordListLibraryService
                 }
             }
         }
+        if (!TryValidatePlayableContent(normalized, out error))
+        {
+            normalized = null;
+            return false;
+        }
+
         error = null;
         return true;
     }
+
+    /// <summary>Validates new list content before an import/copy workflow persists it.</summary>
+    public static bool TryValidateNewContent(WordListLibraryContent content, out string error)
+    {
+        return TryValidateContent(content, out _, out error);
+    }
+
+    private static bool TryValidatePlayableContent(WordListLibraryContent content, out string error)
+    {
+        if (content.Words == null || content.Words.Count == 0)
+        {
+            error = "Add at least one playable word.";
+            return false;
+        }
+
+        for (int i = 0; i < content.Words.Count; i++)
+        {
+            string display = content.Words[i] ?? string.Empty;
+            ChineseWordEntry chinese = i < content.ChineseWords.Count ? content.ChineseWords[i] : null;
+            MixedWordEntry mixed = i < content.MixedWords.Count ? content.MixedWords[i] : null;
+            string inputTarget = WordListInputRules.BuildTypeTarget(display, content.LanguageMode, chinese, mixed);
+            if (!WordListInputRules.TryValidatePlayableRow(display, inputTarget,
+                content.LanguageMode, i + 1, out error))
+                return false;
+        }
+
+        error = null;
+        return true;
+    }
+
 
     private static bool ValidateChineseEntries(string display, List<ChinesePhaseEntry> entries, out string error)
     {

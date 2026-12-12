@@ -15,6 +15,18 @@ public sealed class AppearanceSettingsTests
     }
 
     [Test]
+    public void KeyboardDefaultsToOriginalIndependentlyOfBlueInterface()
+    {
+        Assert.AreEqual(7, AppearanceSettings.KeyboardIds.Distinct().Count());
+        Assert.AreEqual("original", AppearanceSettings.ResolveKeyboard(null));
+        Assert.AreEqual("original", AppearanceSettings.ResolveKeyboard("blue"));
+        Assert.AreEqual("original", AppearanceSettings.ResolveKeyboard("retired-skin"));
+        Assert.AreEqual("blue", AppearanceSettings.Resolve("original"));
+        foreach (string id in AppearanceSettings.KeyboardIds)
+            Assert.AreEqual(id, AppearanceSettings.ResolveKeyboard(id));
+    }
+
+    [Test]
     public void ResetClearsBothChoicesButPreservesIdentity()
     {
         var removed = new HashSet<string>();

@@ -129,6 +129,94 @@ public sealed class WordListLibraryServiceTests
     }
 
     [Test]
+    public void CreateEditAndImportRejectUnplayableOrOverWidthRowsBeforeWriting()
+    {
+        Assert.IsFalse(service.TryCreateList("Empty", English(), out _, out string error));
+        StringAssert.Contains("playable word", error);
+
+        Assert.IsFalse(service.TryCreateList("No keys", English("first", "!? ..."), out _, out error));
+        StringAssert.Contains("Word 2", error);
+        StringAssert.Contains("game key", error);
+
+        Assert.IsFalse(service.TryCreateList("Too wide", English(new string('A', DisplayWidthUtil.MaxEnglishLetters + 1)), out _, out error));
+        StringAssert.Contains("Word 1", error);
+        StringAssert.Contains("140 characters", error);
+        Assert.IsEmpty(Directory.GetFiles(customDirectory, "*.txt"));
+
+        string validDisplay = "Hello, world! 123";
+        Assert.IsTrue(service.TryCreateList("Punctuation", English(validDisplay), out WordListLibraryItem item, out error), error);
+        byte[] original = File.ReadAllBytes(item.FilePath);
+        Assert.IsFalse(service.TrySaveListEdit(item.LocalListId, "Punctuation", "", Array.Empty<string>(), false,
+            English("still good", "?!..."), out _, out error));
+        StringAssert.Contains("Word 2", error);
+        CollectionAssert.AreEqual(original, File.ReadAllBytes(item.FilePath));
+
+        string importPath = Path.Combine(testRoot, "bad-import.txt");
+        File.WriteAllText(importPath, "fine\n---");
+        Assert.IsFalse(service.TryImportList(importPath, out _, out error));
+        StringAssert.Contains("Word 2", error);
+        Assert.AreEqual(1, Directory.GetFiles(customDirectory, "*.txt").Length);
+
+    }
+
+    [Test]
+    public void ChineseAndMixedCreateUseDisplayWidthAndTheirActualPinyinTarget()
+    {
+        string longChinese = new string('中', DisplayWidthUtil.MaxDisplayUnits + 1);
+        var chinese = new WordListLibraryContent
+        {
+            LanguageMode = LanguageMode.Chinese,
+            Words = new List<string> { longChinese },
+            ChineseWords = new List<ChineseWordEntry>
+            {
+                new ChineseWordEntry
+                {
+                    display = longChinese,
+                    entries = longChinese.ToCharArray().Select(character =>
+                        new ChinesePhaseEntry { character = character.ToString(), pinyin = "zhong" }).ToList()
+                }
+            }
+        };
+        Assert.IsFalse(service.TryCreateList("Too wide Chinese", chinese, out _, out string error));
+        StringAssert.Contains("Word 1", error);
+        StringAssert.Contains("48 display units", error);
+
+        string longMixedDisplay = new string('a', DisplayWidthUtil.MaxDisplayUnits * 2 + 1);
+        var mixed = new WordListLibraryContent
+        {
+            LanguageMode = LanguageMode.Mixed,
+            Words = new List<string> { longMixedDisplay },
+            MixedWords = new List<MixedWordEntry>
+            {
+                new MixedWordEntry
+                {
+                    segments = new List<MixedSegmentData>
+                    {
+                        new MixedSegmentData { type = "english", text = longMixedDisplay }
+                    }
+                }
+            }
+        };
+        Assert.IsFalse(service.TryCreateList("Too wide mixed", mixed, out _, out error));
+        StringAssert.Contains("Word 1", error);
+        StringAssert.Contains("48 display units", error);
+
+        var playableChinese = new ChineseWordEntry
+        {
+            display = "你好!",
+            entries = new List<ChinesePhaseEntry>
+            {
+                new ChinesePhaseEntry { character = "你", pinyin = "ni" },
+                new ChinesePhaseEntry { character = "好", pinyin = "hao" }
+            }
+        };
+        Assert.AreEqual("nihao", WordListInputRules.BuildTypeTarget(playableChinese.display,
+            LanguageMode.Chinese, playableChinese));
+        Assert.IsTrue(WordListInputRules.HasPlayableInput("Hello, world! 123"));
+        Assert.IsFalse(WordListInputRules.HasPlayableInput("!? …"));
+    }
+
+    [Test]
     public void DuplicateProviderPreservesLegacyStructuredContentWithoutChangingSource()
     {
         string sourcePath = Path.Combine(testRoot, "readonly-source.txt");
@@ -165,6 +253,26 @@ public sealed class WordListLibraryServiceTests
         Assert.AreEqual(2, collisionEntries.Select(item => item.LocalListId).Distinct().Count());
         Assert.AreEqual("first", new LevelWordListProvider(first, true).GetWords()[0]);
         Assert.AreEqual("second", new LevelWordListProvider(second, true).GetWords()[0]);
+    }
+
+    [Test]
+    public void MalformedJsonDoesNotFallBackToPlainLinesButLegacyTextStillLoads()
+    {
+        string malformedPath = Path.Combine(testRoot, "malformed-json.txt");
+        string malformedJson = "{\"name\":\"Broken\",\"words\":[\"open\"";
+        File.WriteAllText(malformedPath, malformedJson);
+        byte[] malformedBytes = File.ReadAllBytes(malformedPath);
+        var malformed = new LevelWordListProvider(malformedPath, false);
+
+        Assert.IsFalse(malformed.IsValid);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(malformed.LoadError));
+        CollectionAssert.AreEqual(malformedBytes, File.ReadAllBytes(malformedPath));
+
+        string plainPath = Path.Combine(testRoot, "legacy-plain.txt");
+        File.WriteAllText(plainPath, "first word\nsecond");
+        var legacyPlain = new LevelWordListProvider(plainPath, false);
+        Assert.IsTrue(legacyPlain.IsValid, legacyPlain.LoadError);
+        CollectionAssert.AreEqual(new[] { "first word", "second" }, legacyPlain.GetWords());
     }
 
     [Test]

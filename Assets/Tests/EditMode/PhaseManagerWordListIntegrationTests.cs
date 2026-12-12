@@ -145,6 +145,100 @@ public sealed class PhaseManagerWordListIntegrationTests
     }
 
     [Test]
+    public void FailedImmutableActivationKeepsTheCurrentRunAndRejectsUnplayableRows()
+    {
+        profile = ScriptableObject.CreateInstance<GameConfigProfile>();
+        profile.allowChineseAndMixed = true;
+        profile.unlockAllFeatures = true;
+        config = ScriptableObject.CreateInstance<GameConfig>();
+        config.activeProfile = profile;
+        CreateTimer();
+        CreatePhaseManager(config);
+
+        string activePath = WriteCustom("active-valid.txt", "first", "second");
+        var active = new LevelWordListProvider(activePath, true);
+        Assert.IsTrue(phaseManager.LoadWordList(active));
+        Assert.IsTrue(phaseManager.AdvancePhase());
+        phaseManager.RecordFailure();
+        timer.StartTimer();
+        timerClock = 3f;
+        typeof(TimerSystem).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(timer, null);
+        int originalIndex = phaseManager.CurrentPhaseIndex;
+        int originalErrors = phaseManager.TotalErrors;
+        float originalDuration = timer.CurrentPhaseDuration;
+        float originalElapsed = timer.TotalElapsedTime;
+        List<string> originalWords = new List<string>(phaseManager.Words);
+
+        string immutablePath = Path.Combine(testRoot, "fixed-content.txt");
+        File.WriteAllText(immutablePath, "ready\n!? ...");
+        var immutable = new LevelWordListProvider(immutablePath, false);
+        int changeEvents = 0;
+        phaseManager.OnWordListChanged += () => changeEvents++;
+
+        Assert.IsFalse(phaseManager.LoadWordList(immutable));
+        StringAssert.Contains("entry 2", phaseManager.LastLoadError);
+        StringAssert.Contains("playable", phaseManager.LastLoadError);
+        Assert.AreSame(active, phaseManager.ActiveProvider);
+        Assert.AreEqual(originalIndex, phaseManager.CurrentPhaseIndex);
+        Assert.AreEqual(originalErrors, phaseManager.TotalErrors);
+        Assert.IsTrue(timer.IsRunning);
+        Assert.AreEqual(originalDuration, timer.CurrentPhaseDuration);
+        Assert.AreEqual(originalElapsed, timer.TotalElapsedTime);
+        CollectionAssert.AreEqual(originalWords, phaseManager.Words);
+        Assert.AreEqual(0, changeEvents,
+            "A rejected immutable list must not publish OnWordListChanged.");
+    }
+
+    [Test]
+    public void HistoricalCustomLoadSkipsBadRowsWithVisibleWarningWithoutChangingFile()
+    {
+        profile = ScriptableObject.CreateInstance<GameConfigProfile>();
+        profile.allowChineseAndMixed = true;
+        profile.unlockAllFeatures = true;
+        config = ScriptableObject.CreateInstance<GameConfig>();
+        config.activeProfile = profile;
+        string path = WriteCustom("legacy-filtered.txt", "still playable", "!? ...", new string('A', 141));
+        byte[] originalFile = File.ReadAllBytes(path);
+        var provider = new LevelWordListProvider(path, true);
+        CreatePhaseManager(config);
+
+        string observedWarning = null;
+        phaseManager.OnWordListLoadWarning += message => observedWarning = message;
+        Assert.IsTrue(phaseManager.LoadWordList(provider), phaseManager.LastLoadError);
+
+        CollectionAssert.AreEqual(new[] { "still playable" }, phaseManager.Words);
+        StringAssert.Contains("entry 2", phaseManager.LastLoadWarning);
+        StringAssert.Contains("entry 3", phaseManager.LastLoadWarning);
+        StringAssert.Contains("skipped while loading and remain in the source file", phaseManager.LastLoadWarning);
+        Assert.AreEqual(phaseManager.LastLoadWarning, observedWarning);
+        CollectionAssert.AreEqual(originalFile, File.ReadAllBytes(path));
+    }
+
+    [Test]
+    public void HistoricalCustomWhoseRowsAreAllFilteredCannotReplaceTheCurrentList()
+    {
+        profile = ScriptableObject.CreateInstance<GameConfigProfile>();
+        profile.allowChineseAndMixed = true;
+        profile.unlockAllFeatures = true;
+        config = ScriptableObject.CreateInstance<GameConfig>();
+        config.activeProfile = profile;
+        CreatePhaseManager(config);
+
+        string validPath = WriteCustom("current.txt", "current");
+        var current = new LevelWordListProvider(validPath, true);
+        Assert.IsTrue(phaseManager.LoadWordList(current));
+        string emptyPath = WriteCustom("all-filtered.txt", "!? ...", new string('A', 141));
+        var empty = new LevelWordListProvider(emptyPath, true);
+        byte[] originalFile = File.ReadAllBytes(emptyPath);
+
+        Assert.IsFalse(phaseManager.LoadWordList(empty));
+        StringAssert.Contains("No playable entries remain", phaseManager.LastLoadError);
+        Assert.AreSame(current, phaseManager.ActiveProvider);
+        CollectionAssert.AreEqual(new[] { "current" }, phaseManager.Words);
+        CollectionAssert.AreEqual(originalFile, File.ReadAllBytes(emptyPath));
+    }
+
+    [Test]
     public void WordLimitUsesConfiguredCapacityEvenWithProgressionBypass()
     {
         profile = ScriptableObject.CreateInstance<GameConfigProfile>();
@@ -281,6 +375,77 @@ public sealed class PhaseManagerWordListIntegrationTests
         CollectionAssert.AreEqual(new[] { "one", "two" }, phaseManager.Words);
         CollectionAssert.AreEqual(fileBefore, File.ReadAllBytes(path));
         Assert.AreEqual(0, notifications);
+    }
+
+    [Test]
+    public void PlayerDataDeletionGateBlocksOldProviderSaveLoadAndDestroyWrites()
+    {
+        profile = ScriptableObject.CreateInstance<GameConfigProfile>();
+        profile.unlockAllFeatures = true;
+        profile.maxWordsPerList = 0;
+        config = ScriptableObject.CreateInstance<GameConfig>();
+        config.activeProfile = profile;
+        string path = WriteCustom("deleting-list.txt", "one", "two");
+        var provider = new LevelWordListProvider(path, true);
+        CreatePhaseManager(config);
+        Assert.IsTrue(phaseManager.LoadWordList(provider), phaseManager.LastLoadError);
+
+        byte[] listBefore = File.ReadAllBytes(path);
+        string libraryPath = Path.Combine(testRoot, "Library.json");
+        byte[] libraryBefore = File.ReadAllBytes(libraryPath);
+        phaseManager.SetPlayerDataDeletionInProgress(true);
+
+        Assert.IsFalse(phaseManager.TrySaveCurrentList(out string saveError));
+        StringAssert.Contains("deletion is in progress", saveError);
+        Assert.IsFalse(phaseManager.AddPhase("must not be saved", 0));
+        Assert.IsFalse(phaseManager.LoadWordList(null));
+        CollectionAssert.AreEqual(new[] { "one", "two" }, phaseManager.Words);
+        CollectionAssert.AreEqual(listBefore, File.ReadAllBytes(path));
+
+        UnityEngine.Object.DestroyImmediate(phaseManagerObject);
+        phaseManagerObject = null;
+        CollectionAssert.AreEqual(libraryBefore, File.ReadAllBytes(libraryPath),
+            "Destroy must not clear or re-save the previous active list during deletion.");
+    }
+
+    [Test]
+    public void LocalImportCallbackGuardAllowsRollbackInSameSessionButRejectsLateOrStaleCallbacks()
+    {
+        Assert.IsTrue(IsLocalImportRequestCurrent(
+            4, 4, 101, 101, ownerEnabled: true, deletionInProgress: false),
+            "A still-current import may continue after a failed deletion has rolled back in the same scene.");
+        Assert.IsFalse(IsLocalImportRequestCurrent(
+            4, 4, 101, 101, ownerEnabled: true,
+            deletionInProgress: true),
+            "An import callback must not write while deletion is applying.");
+        Assert.IsFalse(IsLocalImportRequestCurrent(
+            4, 4, 101, 102, ownerEnabled: true, deletionInProgress: false),
+            "A callback from the prior scene instance must not write after a successful reload.");
+        Assert.IsFalse(IsLocalImportRequestCurrent(
+            4, 5, 101, 101, ownerEnabled: true, deletionInProgress: false),
+            "A superseded import callback must not commit after a newer request.");
+        Assert.IsFalse(IsLocalImportRequestCurrent(
+            4, 4, 101, 101, ownerEnabled: false, deletionInProgress: false),
+            "Disabling or destroying the initiating UI invalidates its pending callback.");
+    }
+
+    private static bool IsLocalImportRequestCurrent(int requestGeneration, int activeGeneration,
+        int requestSceneHandle, int activeSceneHandle, bool ownerEnabled, bool deletionInProgress)
+    {
+        Type guardType = null;
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            guardType = assembly.GetType("LocalImportRequestGuard", false);
+            if (guardType != null) break;
+        }
+        Assert.IsNotNull(guardType, "The runtime import callback guard was not loaded.");
+        MethodInfo guard = guardType.GetMethod("IsCurrent", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(guard, "The runtime import callback guard method was not found.");
+        return (bool)guard.Invoke(null, new object[]
+        {
+            requestGeneration, activeGeneration, requestSceneHandle, activeSceneHandle,
+            ownerEnabled, deletionInProgress
+        });
     }
 
     private void CreatePhaseManager(GameConfig optionalConfig = null)

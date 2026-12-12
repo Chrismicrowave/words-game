@@ -28,6 +28,7 @@ public class KeyboardVisualController : MonoBehaviour
     {
         public readonly Image Image;
         public readonly Sprite OriginalSprite;
+        public readonly Color OriginalColor;
         public readonly TMP_Text[] Legends;
         public bool Held;
         public Color? CustomColor;
@@ -38,6 +39,7 @@ public class KeyboardVisualController : MonoBehaviour
         {
             Image = image;
             OriginalSprite = image.sprite;
+            OriginalColor = image.color;
             Legends = image.GetComponentsInChildren<TMP_Text>(true);
         }
     }
@@ -147,7 +149,8 @@ public class KeyboardVisualController : MonoBehaviour
                 continue;
 
             key.Image.sprite = artwork?.unusedKey ?? artwork?.key ?? key.OriginalSprite;
-            key.Image.color = skin.Unused;
+            // The original keyboard has two slightly different tints for inactive keys.
+            key.Image.color = id == AppearanceSettings.DefaultKeyboardId ? key.OriginalColor : skin.Unused;
             ApplyLegendColor(key, skin.Legend);
         }
 

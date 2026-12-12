@@ -7,7 +7,7 @@ public sealed class KeyboardSkin
 {
     private static readonly Dictionary<string, KeyboardSkin> Skins = new(StringComparer.Ordinal)
     {
-        ["blue"] = new(0xA7B2C7, 0xF0F1F6, 0x8E9AAF, 0x29364E, 0xE9A370, 0x34251F),
+        [AppearanceSettings.DefaultKeyboardId] = new(),
         ["mint"] = new(0xAFC4BC, 0xEFF5EF, 0x93AA9D, 0x2A463F, 0xE7AA73, 0x3B251B),
         ["linen"] = new(0xCAC0AB, 0xF8F0DC, 0xA99D84, 0x453928, 0xDEA174, 0x38251A),
         ["rose"] = new(0xC8ACB3, 0xFAEFF0, 0xAF959F, 0x513644, 0xE6B276, 0x38271D),
@@ -15,6 +15,16 @@ public sealed class KeyboardSkin
         ["lavender"] = new(0xBBB0CA, 0xF1ECF8, 0xA094B1, 0x43374F, 0xE4AC79, 0x3B281B),
         ["graphite"] = new(0x3B4350, 0x576675, 0x333B46, 0xF3F5F1, 0xE5AD79, 0x2C201C),
     };
+
+    // Original mainGame colors, including the translucent held key and unchanged legend.
+    private KeyboardSkin()
+    {
+        Body = Rgb(0xFFFFFF, 125);
+        Key = Color.white;
+        Unused = Rgb(0x809898, 95);
+        Legend = HeldLegend = new Color(0.1355365f, 0.5404661f, 0.5597484f, 1f);
+        Held = new Color(1f, 0.5713f, 0.3553f, 0.3725f);
+    }
 
     private KeyboardSkin(int body, int key, int unused, int legend, int held, int heldLegend)
     {
@@ -34,7 +44,7 @@ public sealed class KeyboardSkin
     public Color HeldLegend { get; }
 
     public static KeyboardSkin For(string id) =>
-        id != null && Skins.TryGetValue(id, out KeyboardSkin skin) ? skin : Skins["blue"];
+        id != null && Skins.TryGetValue(id, out KeyboardSkin skin) ? skin : Skins[AppearanceSettings.DefaultKeyboardId];
 
     private static Color32 Rgb(int hex, byte alpha = 255) =>
         new((byte)(hex >> 16), (byte)(hex >> 8), (byte)hex, alpha);

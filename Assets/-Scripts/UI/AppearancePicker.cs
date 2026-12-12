@@ -6,7 +6,7 @@ using UnityEngine.UI;
 using Words.UiMockups.WordListHub;
 
 /// <summary>Two independent rows, built once under the existing Settings custom panel.</summary>
-internal sealed class AppearancePicker
+internal sealed partial class AppearancePicker
 {
     private sealed class Swatch
     {
@@ -28,8 +28,10 @@ internal sealed class AppearancePicker
         var root = Rect(parent, "Appearance", 0, 0, 1160, 620);
         // LocalizeText needs its string before Awake even if Settings is already open.
         root.gameObject.SetActive(false);
-        BuildRow(root, false, 136);
-        BuildRow(root, true, -171);
+        colorsPage = Rect(root, "ColorsPage", 0, -44, 1160, 620);
+        BuildRow(colorsPage, false, 136);
+        BuildRow(colorsPage, true, -171);
+        BuildBackdropPage(root);
         Refresh();
         root.gameObject.SetActive(true);
     }
@@ -42,7 +44,7 @@ internal sealed class AppearancePicker
         label.alignment = TextAlignmentOptions.Left;
         headings.Add(label);
         rules.Add(Box(row, "Rule", 164, 125, 826, 2, Color.white));
-        var ids = AppearanceSettings.Ids;
+        var ids = keyboard ? AppearanceSettings.KeyboardIds : AppearanceSettings.Ids;
         float pitch = 1160f / ids.Count;
         for (int i = 0; i < ids.Count; i++)
         {
@@ -98,6 +100,7 @@ internal sealed class AppearancePicker
     {
         var palette = InterfacePalette.Current;
         string ui = AppearanceSettings.InterfaceId, keyboard = AppearanceSettings.KeyboardId;
+        RefreshBackdrop(palette);
         foreach (var heading in headings) heading.color = palette.Ink;
         foreach (var rule in rules) rule.color = palette.Track;
         foreach (var item in swatches)
