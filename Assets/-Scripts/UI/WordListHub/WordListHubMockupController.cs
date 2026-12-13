@@ -19,7 +19,7 @@ namespace Words.UiMockups.WordListHub
     /// All state lives in a fresh MockupWordListStore and is discarded when the scene
     /// is opened again. This controller never talks to gameplay, Steam, files or prefs.
     /// </summary>
-    public sealed class WordListHubMockupController : MonoBehaviour
+    public sealed partial class WordListHubMockupController : MonoBehaviour
     {
         private const float ProductionCloseButtonSize = 44f;
         private const float ProductionCloseButtonGap = 8f;
@@ -347,11 +347,18 @@ namespace Words.UiMockups.WordListHub
             if (initialized)
             {
                 SetFiltersMenuOpen(false);
-                SetPageActive(currentPage);
-                RefreshCurrentPage();
+                if (currentPage == Page.Community)
+                    SetPageActive(currentPage);
+                else
+                    RefreshCurrentPage();
             }
             PageChanged?.Invoke(ToScenePage(currentPage));
-            ShowHub();
+            if (initialized && currentPage == Page.Community)
+            {
+                SetHubVisible(true);
+                RequestCommunityRefresh();
+            }
+            else ShowHub();
         }
 
         public void HideHub()
@@ -605,6 +612,8 @@ namespace Words.UiMockups.WordListHub
 
         private void LateUpdate()
         {
+            if (UsesPanelLayout && panelViewport != ((RectTransform)sceneBindings.card.parent).rect.size)
+                FitHubPanel();
             if (libraryRubyWordsView != null)
                 libraryRubyWordsView.RefreshLayoutIfNeeded();
             if (communityRubyWordsView != null)
@@ -727,6 +736,12 @@ namespace Words.UiMockups.WordListHub
                 challengeRubyWordsView = MockupRubyWordsView.CreateLibrary(
                     sceneBindings.challenges.detailWords, wordPreviewFontScale,
                     sceneBindings.challenges.rubyWords);
+            if (UsesPanelLayout)
+            {
+                libraryRubyWordsView?.EnablePanelLayout();
+                communityRubyWordsView?.EnablePanelLayout();
+                challengeRubyWordsView?.EnablePanelLayout();
+            }
         }
 
         private void BindAuthoredScene()
@@ -936,6 +951,11 @@ namespace Words.UiMockups.WordListHub
             palette = InterfacePalette.Current;
             paletteTargets?.Apply(palette);
             CacheNavigationColors();
+            if (UsesPanelLayout)
+            {
+                ApplyPanelLayout();
+                ApplyProductionDialogPalette();
+            }
         }
 
         private void RefreshPalette()
@@ -951,10 +971,10 @@ namespace Words.UiMockups.WordListHub
             WordListHubSceneBindings.ButtonBinding inactive = sceneBindings.navChallenges;
             libraryNavigationBaseLabel = sceneBindings.navLibrary != null
                 && sceneBindings.navLibrary.label != null
-                ? sceneBindings.navLibrary.label.text : "Library";
+                ? sceneBindings.navLibrary.label.text.Split('\n')[0] : "Library";
             communityNavigationBaseLabel = sceneBindings.navCommunity != null
                 && sceneBindings.navCommunity.label != null
-                ? sceneBindings.navCommunity.label.text : "Community";
+                ? sceneBindings.navCommunity.label.text.Split('\n')[0] : "Community";
             if (active == null || active.button == null || inactive == null || inactive.button == null)
                 return;
 
@@ -988,12 +1008,12 @@ namespace Words.UiMockups.WordListHub
                 libraryNavigationBaseLabel = sceneBindings.navLibrary != null
                     && sceneBindings.navLibrary.label != null
                     && !string.IsNullOrWhiteSpace(sceneBindings.navLibrary.label.text)
-                    ? sceneBindings.navLibrary.label.text : "Library";
+                    ? sceneBindings.navLibrary.label.text.Split('\n')[0] : "Library";
             if (string.IsNullOrWhiteSpace(communityNavigationBaseLabel))
                 communityNavigationBaseLabel = sceneBindings.navCommunity != null
                     && sceneBindings.navCommunity.label != null
                     && !string.IsNullOrWhiteSpace(sceneBindings.navCommunity.label.text)
-                    ? sceneBindings.navCommunity.label.text : "Community";
+                    ? sceneBindings.navCommunity.label.text.Split('\n')[0] : "Community";
 
             MockupHubPageAccess libraryAccess = backend.GetPageAccess(WordListHubPage.Library);
             MockupHubPageAccess communityAccess = backend.GetPageAccess(WordListHubPage.Community);
@@ -1013,6 +1033,7 @@ namespace Words.UiMockups.WordListHub
 
         private void UpdateNavigationVisuals(Page activePage)
         {
+            if (UsesPanelLayout) { StylePanelTabs(activePage); return; }
             if (!navigationColorsInitialized)
                 return;
 
@@ -1175,28 +1196,31 @@ namespace Words.UiMockups.WordListHub
         {
             SetFiltersMenuOpen(false);
             currentPage = page;
-            SetPageActive(page);
-            RefreshCurrentPage();
             if (page == Page.Community)
-                RequestCommunityQuery(false);
+            {
+                SetPageActive(page);
+                RequestCommunityRefresh();
+            }
+            else
+                RefreshCurrentPage();
             PageChanged?.Invoke(ToScenePage(page));
         }
 
         private void RequestCommunityRefresh()
         {
-            if (productionMode)
-                RequestCommunityQuery(false);
-            RefreshCommunityPage();
+            using var read = (backend as IWordListHubPageReader)?.BeginPageRead();
+            if (!RequestCommunityQuery(false))
+                RefreshCommunityPage();
         }
 
-        private void RequestCommunityQuery(bool nextPage)
+        private bool RequestCommunityQuery(bool nextPage)
         {
             if (!productionMode || communityAsync == null || currentPage != Page.Community
                 || backend == null || !backend.GetPageAccess(WordListHubPage.Community).IsUnlocked)
-                return;
+                return false;
 
             if (nextPage && (communityQueryLoading || !communityAsync.HasMore))
-                return;
+                return false;
 
             string pageToken = nextPage ? communityAsync.ContinuationToken : string.Empty;
             communityQueryCancellation?.Cancel();
@@ -1214,8 +1238,10 @@ namespace Words.UiMockups.WordListHub
             };
             communityQueryLoading = true;
             communityRequestMessage = string.Empty;
-            _ = RunCommunityQueryAsync(querySnapshot, pageToken, generation, request.Token);
-            RefreshCommunityPage();
+            var pending = RunCommunityQueryAsync(querySnapshot, pageToken, generation, request.Token);
+            // A synchronous reply has already rendered its final state in the finally block.
+            if (!pending.IsCompleted) RefreshCommunityPage();
+            return true;
         }
 
         private async Task RunCommunityQueryAsync(MockupDiscoveryQuery querySnapshot,
@@ -1497,6 +1523,8 @@ namespace Words.UiMockups.WordListHub
 
             if (menu != null && menu.panel != null)
                 menu.panel.SetActive(open);
+            if (open && UsesPanelLayout && menu?.panel != null)
+                ApplyProductionFilterLayout(menu);
             if (open && menu != null && menu.scrollRect != null)
                 menu.scrollRect.verticalNormalizedPosition = 1f;
             if (menu != null)
@@ -1541,14 +1569,15 @@ namespace Words.UiMockups.WordListHub
                 menu.toggleLabel.text = (menu.toggleBaseLabel ?? "Filters") + (open ? "  ▲" : "  ▼");
         }
 
-        private static void SyncFilterMenu(
+        private void SyncFilterMenu(
             WordListHubSceneBindings.FilterMenuBinding menu,
             MockupLibraryQuery currentQuery)
         {
             if (currentQuery == null)
                 return;
 
-            SyncFilterMenu(menu, kind => GetLibraryFilterValue(kind, currentQuery), "Filters");
+            SyncFilterMenu(menu, kind => GetLibraryFilterValue(kind, currentQuery),
+                UsesPanelLayout && currentQuery.View == MockupLibraryView.Favorites ? "Filters  ♥" : "Filters");
         }
 
         private static int GetLibraryFilterValue(
@@ -1587,7 +1616,7 @@ namespace Words.UiMockups.WordListHub
             }
         }
 
-        private static void SyncFilterMenu(
+        private void SyncFilterMenu(
             WordListHubSceneBindings.FilterMenuBinding menu,
             Func<WordListHubSceneBindings.LibraryFilterKind, int> getSelectedValue,
             string toggleBaseLabel)
@@ -1616,6 +1645,7 @@ namespace Words.UiMockups.WordListHub
                             option.selectedVisual.SetActive(selected);
                         if (option.label != null)
                             option.label.text = (selected ? "✓  " : "    ") + option.optionLabel;
+                        if (UsesPanelLayout) StyleProductionFilterSelection(option, selected);
                     }
                 }
             }
@@ -1658,10 +1688,20 @@ namespace Words.UiMockups.WordListHub
             RefreshCommunityPage();
         }
 
-        private void ToggleFavorite(string mockId)
+        private void ToggleFavorite(MockupWordList item, TMP_Text mark)
         {
-            backend.ToggleFavorite(mockId);
-            RefreshLibraryPage();
+            if (!backend.TryToggleFavorite(item.Id, out bool favorite, out string error))
+            {
+                ShowActionFeedback(error ?? "Could not save favourite.", true);
+                return;
+            }
+
+            item.IsFavorite = favorite;
+            SetText(mark, favorite ? "♥" : "♡");
+            if (UsesPanelLayout && mark != null) mark.color = FavoriteInk(mark);
+            // A normal click leaves selection, scroll and every other row intact.
+            if (query.View == MockupLibraryView.Favorites || query.SortMode == MockupSortMode.Modified)
+                RefreshLibraryPage();
         }
 
         private void ToggleLike(string remoteId)
@@ -2594,8 +2634,10 @@ namespace Words.UiMockups.WordListHub
             }
             if (favoriteMark != null)
             {
+                var markStyle = favoriteMark.fontStyle;
                 SetTileText(favoriteMark, 0f, 34f, 34f, 28f,
                     TextAlignmentOptions.Center, false);
+                favoriteMark.fontStyle = markStyle;
                 favoriteMark.color = palette.Reward;
             }
         }
@@ -2798,6 +2840,8 @@ namespace Words.UiMockups.WordListHub
             float topOffset)
         {
             int count = tiles != null ? tiles.Count : 0;
+            if (UsesPanelLayout && count > 0)
+                return LayoutPanelRows(tiles, availableWidth, topOffset);
             WordListHubTileGridMetrics metrics = WordListHubTileGridMetrics.Calculate(availableWidth, count);
             if (tiles == null || metrics.RowCount == 0)
                 return metrics.ContentHeight;
@@ -2909,10 +2953,13 @@ namespace Words.UiMockups.WordListHub
             if (sceneBindings == null || libraryListContent == null || libraryDetailPane == null)
                 throw new InvalidOperationException("Library Scene bindings are missing.");
 
+            using var read = (backend as IWordListHubPageReader)?.BeginPageRead();
+            communitySnapshotDirty = false;
             EnsureLibraryEmptyNotice(sceneBindings.library);
 
             RefreshPageAccessIndicators();
             MockupHubPageAccess access = backend.GetPageAccess(WordListHubPage.Library);
+            if (UsesPanelLayout) ShowAccessRequirement(WordListHubPage.Library, access);
             if (productionMode && !access.IsUnlocked)
             {
                 RefreshLockedLibraryPage(access);
@@ -2927,9 +2974,19 @@ namespace Words.UiMockups.WordListHub
                 : 0f;
             string revealId = revealSelectedItem ? selectedListId : null;
 
-            IReadOnlyList<MockupWordList> queried = backend.QueryLibrary(query);
-            List<MockupWordList> items = queried.ToList();
-            workshopManagementItems = BuildWorkshopManagementItems();
+            // Check Workshop bindings against the same unfiltered scan that supplied the visible rows.
+            List<MockupWordList> items;
+            if (backend is IWordListHubPageReader reader && communityAsync != null)
+            {
+                var localIds = new HashSet<string>(StringComparer.Ordinal);
+                items = reader.QueryLibraryPage(query, localIds).ToList();
+                workshopManagementItems = BuildWorkshopManagementRows(localIds);
+            }
+            else
+            {
+                items = backend.QueryLibrary(query).ToList();
+                workshopManagementItems = BuildWorkshopManagementItems();
+            }
             PrepareManualTileContent(library.listContent);
             float availableWidth = GetTileViewportWidth(library.listScroll, library.listContent);
             lastLibraryTileViewportWidth = availableWidth;
@@ -2956,7 +3013,7 @@ namespace Words.UiMockups.WordListHub
             {
                 if (row == null)
                     continue;
-                MockupWordList item = backend.FindById(row.listId);
+                MockupWordList item = items.FirstOrDefault(candidate => candidate.Id == row.listId);
                 if (item == null)
                 {
                     if (row.root != null)
@@ -3069,6 +3126,7 @@ namespace Words.UiMockups.WordListHub
             }
 
             UpdateLibraryDetail(items);
+            if (UsesPanelLayout) LayoutLibraryActions(library);
             UpdateLibrarySelectionVisuals(library, dynamicById);
             UpdateFooter();
             ScheduleLibraryScrollRestore(savedScrollY, moveScrollToTop, revealId);
@@ -3106,6 +3164,7 @@ namespace Words.UiMockups.WordListHub
                 BindDropdown(library.directionFilter, SetSortDirectionFromDropdown);
             }
             SyncFilterMenu(library.filtersMenu, query);
+            if (UsesPanelLayout) SyncProductionFavoriteFilter();
             if (library.allLists != null)
                 SetButtonLabel(library.allLists,
                     query.View == MockupLibraryView.Favorites ? "Show All" : "Favourite");
@@ -3198,7 +3257,9 @@ namespace Words.UiMockups.WordListHub
             return view;
         }
 
-        private List<WorkshopManagementRow> BuildWorkshopManagementItems()
+        private List<WorkshopManagementRow> BuildWorkshopManagementItems() => BuildWorkshopManagementRows(null);
+
+        private List<WorkshopManagementRow> BuildWorkshopManagementRows(ISet<string> localIds)
         {
             var rows = new List<WorkshopManagementRow>();
             if (!productionMode || communityAsync == null
@@ -3217,7 +3278,8 @@ namespace Words.UiMockups.WordListHub
                     continue;
 
                 bool localListExists = !string.IsNullOrWhiteSpace(publication.LocalListId)
-                    && backend.FindById(publication.LocalListId) != null;
+                    && (localIds != null ? localIds.Contains(publication.LocalListId)
+                        : backend.FindById(publication.LocalListId) != null);
                 if (!localListExists && !string.IsNullOrWhiteSpace(publication.RemoteItemId)
                     && (publication.State == MockupCommunityPublicationState.Published
                         || string.Equals(publication.PendingDeleteRemoteItemId,
@@ -3291,7 +3353,7 @@ namespace Words.UiMockups.WordListHub
 
         private void UpdateLibraryRow(WordListHubSceneBindings.LibraryRowBinding binding, MockupWordList item)
         {
-            SetText(binding.favoriteMark, item.IsFavorite ? "★" : "☆");
+            SetText(binding.favoriteMark, item.IsFavorite ? "♥" : "♡");
             SetText(binding.bestTime, BestTimeLabel(item));
             SetText(binding.title, item.Title);
             SetText(binding.metadata, LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + " words");
@@ -3304,7 +3366,7 @@ namespace Words.UiMockups.WordListHub
             if (binding.favoriteButton != null)
                 binding.favoriteButton.gameObject.SetActive(!item.IsReadOnly);
             BindButton(binding.favoriteButton, !item.IsReadOnly
-                ? () => ToggleFavorite(item.Id) : null);
+                ? () => ToggleFavorite(item, binding.favoriteMark) : null);
             ConfigureLibraryTile(binding.root, binding.button, binding.selectedVisual,
                 binding.favoriteButton, binding.favoriteMark, binding.title,
                 binding.metadata, binding.recordStars, binding.bestTime,
@@ -3318,7 +3380,7 @@ namespace Words.UiMockups.WordListHub
             if (view == null)
                 return;
             view.itemId = item.Id;
-            SetText(view.favoriteMark, item.IsFavorite ? "★" : "☆");
+            SetText(view.favoriteMark, item.IsFavorite ? "♥" : "♡");
             SetText(view.bestTime, BestTimeLabel(item));
             SetText(view.title, item.Title);
             SetText(view.metadata, LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + " words");
@@ -3331,7 +3393,7 @@ namespace Words.UiMockups.WordListHub
             if (view.favoriteButton != null)
                 view.favoriteButton.gameObject.SetActive(!item.IsReadOnly);
             BindButton(view.favoriteButton, !item.IsReadOnly
-                ? () => ToggleFavorite(item.Id) : null);
+                ? () => ToggleFavorite(item, view.favoriteMark) : null);
             ConfigureLibraryTile(view.gameObject, view.button, view.selectedVisual,
                 view.favoriteButton, view.favoriteMark, view.title,
                 view.metadata, view.recordStars, view.bestTime,
@@ -3437,8 +3499,8 @@ namespace Words.UiMockups.WordListHub
                 selectedWorkshopManagementItemId = null;
             }
 
-            MockupWordList item = backend.FindById(selectedListId);
-            if (item == null || !visibleItems.Any(candidate => candidate.Id == selectedListId))
+            MockupWordList item = visibleItems.FirstOrDefault(candidate => candidate.Id == selectedListId);
+            if (item == null)
             {
                 item = visibleItems.FirstOrDefault();
                 selectedListId = item != null ? item.Id : null;
@@ -3446,16 +3508,16 @@ namespace Words.UiMockups.WordListHub
 
             if (item == null)
             {
-                SetText(library.detailTitle, "Choose a list to see its details.");
+                SetText(library.detailTitle, query.View == MockupLibraryView.Favorites
+                    ? "No matching favourites" : "Choose a list to see its details.");
                 SetText(library.detailDescription, string.Empty);
                 SetText(library.detailMetadata, string.Empty);
                 // DetailRecordPanel is retired; leave personal record data in the model and list tiles.
                 // SetText(library.recordStars, string.Empty);
                 // SetText(library.recordTime, string.Empty);
-                SetText(library.detailWordsLabel, "WORDS  0");
+                SetText(library.detailWordsLabel, string.Empty);
                 SetText(library.detailWords, string.Empty);
-                if (libraryRubyWordsView != null)
-                    libraryRubyWordsView.SetWords(new[] { "Choose a list to see its details." });
+                libraryRubyWordsView?.SetWords(Array.Empty<string>());
                 SetText(library.detailStatus, string.Empty);
                 SetLibraryAction(library.delete, productionMode ? null : string.Empty, false, null);
                 SetLibraryAction(library.play, productionMode ? null : string.Empty, false, null);
@@ -3805,8 +3867,11 @@ namespace Words.UiMockups.WordListHub
             if (sceneBindings == null || communityListContent == null || communityDetailPane == null)
                 throw new InvalidOperationException("Community Scene bindings are missing.");
 
+            using var read = (backend as IWordListHubPageReader)?.BeginPageRead();
+            communitySnapshotDirty = false;
             RefreshPageAccessIndicators();
             MockupHubPageAccess access = backend.GetPageAccess(WordListHubPage.Community);
+            if (UsesPanelLayout) ShowAccessRequirement(WordListHubPage.Community, access);
             if (productionMode && !access.IsUnlocked)
             {
                 RefreshLockedCommunityPage(access);
@@ -3880,7 +3945,7 @@ namespace Words.UiMockups.WordListHub
             {
                 if (row == null)
                     continue;
-                MockupDiscoveryItem item = backend.FindDiscoveryItem(row.remoteItemId);
+                MockupDiscoveryItem item = items.FirstOrDefault(candidate => candidate.RemoteItemId == row.remoteItemId);
                 if (item == null)
                 {
                     if (row.root != null)
@@ -4146,13 +4211,14 @@ namespace Words.UiMockups.WordListHub
             if (library.searchInput != null) library.searchInput.gameObject.SetActive(true);
             if (library.filtersMenu.toggleButton != null)
                 library.filtersMenu.toggleButton.gameObject.SetActive(true);
-            if (library.filtersMenu.panel != null) library.filtersMenu.panel.SetActive(false);
+            if (library.filtersMenu.panel != null && openFilterMenu != library.filtersMenu)
+                library.filtersMenu.panel.SetActive(false);
             bool showLegacyFilters = !HasConsolidatedLibraryFilterMenu(library);
             SetDropdownActive(library.languageFilter, showLegacyFilters);
             SetDropdownActive(library.playedFilter, showLegacyFilters);
             SetDropdownActive(library.sortFilter, showLegacyFilters);
             SetDropdownActive(library.directionFilter, showLegacyFilters);
-            SetButtonActive(library.allLists, true);
+            SetButtonActive(library.allLists, !UsesPanelLayout);
             SetButtonActive(library.favorites, false);
             bool canCreate = backend.CanCreateLists;
             SetButtonActive(library.createList, canCreate);
@@ -4185,7 +4251,8 @@ namespace Words.UiMockups.WordListHub
             SetDropdownActive(community.connectionState, true);
             if (community.connectionMenu.toggleButton != null)
                 community.connectionMenu.toggleButton.gameObject.SetActive(true);
-            if (community.connectionMenu.panel != null) community.connectionMenu.panel.SetActive(false);
+            if (community.connectionMenu.panel != null && openFilterMenu != community.connectionMenu)
+                community.connectionMenu.panel.SetActive(false);
             if (community.detailAuthor != null) community.detailAuthor.gameObject.SetActive(true);
             if (community.detailSummary != null) community.detailSummary.gameObject.SetActive(true);
             if (community.detailDescription != null) community.detailDescription.gameObject.SetActive(true);
@@ -4481,7 +4548,9 @@ namespace Words.UiMockups.WordListHub
 
         private void RefreshCurrentPage()
         {
-            RefreshPageAccessIndicators();
+            using var read = (backend as IWordListHubPageReader)?.BeginPageRead();
+            if (currentPage != Page.Library && currentPage != Page.Community)
+                RefreshPageAccessIndicators();
             SetPageActive(currentPage);
             switch (currentPage)
             {
@@ -4525,6 +4594,7 @@ namespace Words.UiMockups.WordListHub
             SetText(row.recordStars, PersonalStarsLabel(downloaded));
             SetText(row.bestTime, BestTimeLabel(downloaded));
             SetText(row.summary, item.Description);
+            if (UsesPanelLayout) ShowCommunityByline(row.root.transform, item);
             SetText(row.status, item.Status == MockupDiscoveryStatus.New ? "NEW" : "UPDATED");
             BindButton(row.button, () => SelectDiscoveryItem(item.RemoteItemId));
             ConfigureCommunityTile(row.root, row.button, row.selectedVisual,
@@ -4543,6 +4613,7 @@ namespace Words.UiMockups.WordListHub
             SetText(view.recordStars, PersonalStarsLabel(downloaded));
             SetText(view.bestTime, BestTimeLabel(downloaded));
             SetText(view.summary, item.Description);
+            if (UsesPanelLayout) ShowCommunityByline(view.transform, item);
             SetText(view.status, item.Status == MockupDiscoveryStatus.New ? "NEW" : "UPDATED");
             BindButton(view.button, () => SelectDiscoveryItem(item.RemoteItemId));
             ConfigureCommunityTile(view.gameObject, view.button, view.selectedVisual,
@@ -4573,10 +4644,12 @@ namespace Words.UiMockups.WordListHub
             }
         }
 
-        private static void SetSelectedVisual(GameObject selectedVisual, bool selected)
+        private void SetSelectedVisual(GameObject selectedVisual, bool selected)
         {
             if (selectedVisual != null && selectedVisual.activeSelf != selected)
                 selectedVisual.SetActive(selected);
+            if (UsesPanelLayout && selectedVisual != null)
+                TintPanelRow(selectedVisual, selected);
         }
 
         private void UpdateCommunityDetail(IReadOnlyList<MockupDiscoveryItem> visibleItems)
@@ -4714,6 +4787,7 @@ namespace Words.UiMockups.WordListHub
                     PopulateAchievementCard(view, achievement);
                 }
             }
+            if (UsesPanelLayout) ShowAchievementProgress();
             UpdateFooter();
         }
 
@@ -4741,6 +4815,7 @@ namespace Words.UiMockups.WordListHub
                 view.state.color = statusColor;
             if (view.progress != null)
                 view.progress.color = statusColor;
+            if (UsesPanelLayout) StyleAchievementCard(view);
             view.gameObject.SetActive(true);
         }
 
@@ -4794,6 +4869,7 @@ namespace Words.UiMockups.WordListHub
             }
             float contentHeight = LayoutTileGrid(tiles, availableWidth, 0f);
             SetContentHeight(challenges.listContent, contentHeight);
+            if (UsesPanelLayout) ShowLevelProgress(items);
 
             bool hasItems = items.Count > 0;
             if (challenges.emptyNotice != null)
@@ -4840,6 +4916,7 @@ namespace Words.UiMockups.WordListHub
                     ? selected.ChallengeNumber
                     : Math.Max(1, selectedIndex + 1);
                 RenderChallengeDetail(challenges, selected, challengeNumber);
+                if (UsesPanelLayout) LayoutChallengeActions();
             }
 
             if (challenges.detailPane != null)
@@ -4914,7 +4991,7 @@ namespace Words.UiMockups.WordListHub
                 SetText(binding.status, (unlocked
                     ? "Play this challenge once to reveal its details."
                     : "Complete earlier challenges to unlock this level.")
-                    + (!canCopyWhileLocked || string.IsNullOrEmpty(reward)
+                    + (string.IsNullOrEmpty(reward)
                         ? string.Empty : "  ·  " + reward));
                 return;
             }
@@ -5151,6 +5228,7 @@ namespace Words.UiMockups.WordListHub
                 form.languageDropdown.interactable = false;
             }
             UpdateNewListLanguageDisplay(newListWordsInput != null ? newListWordsInput.text : string.Empty, false);
+            if (UsesPanelLayout) ApplyProductionListForm(form, false);
         }
 
         private static void HideNewListTagsControls(WordListHubSceneBindings.FormBinding form)
@@ -5346,6 +5424,7 @@ namespace Words.UiMockups.WordListHub
                 editWordEditorView = new MockupWordListEditorView(
                     form, SelectEditWord, AddEditWord, MoveEditWord, DeleteEditWord, EnsureButtonSound);
             }
+            if (UsesPanelLayout) ApplyProductionListForm(form, true);
             editWordEditorView.Render(editWordSession, SelectedWordPlaceholder(editLanguage), false);
             UpdateEditLanguageDisplay(false);
             UpdateEditSaveButton();
@@ -5647,6 +5726,7 @@ namespace Words.UiMockups.WordListHub
                 confirmation.confirmButton.gameObject.SetActive(true);
             if (confirmation.cancelButton != null)
                 confirmation.cancelButton.gameObject.SetActive(!string.IsNullOrEmpty(cancelLabel));
+            if (UsesPanelLayout) ApplyProductionConfirmation(confirmation, confirmLabel, cancelLabel);
         }
         private void SetDialogValidation(string message)
         {

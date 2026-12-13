@@ -28,6 +28,7 @@ namespace Words.UiMockups.WordListHub
             public Button button;
             public Image background;
             public TMP_Text label;
+            public TMP_Text number;
             public UnityAction onClick;
             public bool authored;
         }
@@ -65,6 +66,7 @@ namespace Words.UiMockups.WordListHub
         private UnityAction deleteAction;
         private UnityAction addAction;
         private bool disposed;
+        private bool productionRows;
 
         public MockupWordListEditorView(
             WordListHubSceneBindings.FormBinding form,
@@ -176,10 +178,12 @@ namespace Words.UiMockups.WordListHub
             if (disposed)
                 return;
 
-            if (form.wordsLabel != null)
-                form.wordsLabel.text = "Words · select one to edit";
-            var palette = InterfacePalette.Current;
             int wordCount = session != null ? session.Words.Count : 0;
+            if (form.wordsLabel != null)
+                form.wordsLabel.text = productionRows
+                    ? "WORDS (" + wordCount + ") · SELECT ONE TO EDIT"
+                    : "Words · select one to edit";
+            var palette = InterfacePalette.Current;
             while (rows.Count < wordCount)
                 rows.Add(CreateRow());
 
@@ -198,6 +202,8 @@ namespace Words.UiMockups.WordListHub
                 bool selected = session.HasSelection && session.SelectedIndex == i;
                 row.background.color = selected ? palette.Selection : Color.clear;
                 row.label.color = palette.Ink;
+                if (productionRows)
+                    LayoutProductionRow(row, index, selected, palette);
                 RemoveRowListener(row);
                 ensureButtonSound?.Invoke(row.button);
                 row.onClick = () => selectWord?.Invoke(index);
@@ -229,6 +235,60 @@ namespace Words.UiMockups.WordListHub
                 LayoutRebuilder.ForceRebuildLayoutImmediate(content);
             if (focusInput)
                 ScrollSelectedRowIntoView(session);
+        }
+
+        internal void UseProductionRows()
+        {
+            productionRows = true;
+            if (content != null && content.TryGetComponent(out VerticalLayoutGroup layout))
+            {
+                layout.padding = new RectOffset(0, 0, 0, 0);
+                layout.spacing = 1f;
+            }
+        }
+
+        private void LayoutProductionRow(WordRow row, int index, bool selected, InterfacePalette palette)
+        {
+            const float height = 47f;
+            var rect = (RectTransform)row.root.transform;
+            rect.sizeDelta = new Vector2(rect.sizeDelta.x, height);
+            if (row.root.TryGetComponent(out LayoutElement layout))
+            {
+                layout.minHeight = height;
+                layout.preferredHeight = height;
+            }
+
+            row.background.sprite = null;
+            row.background.type = Image.Type.Simple;
+            row.label.fontSize = 27f;
+            row.label.fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
+            row.label.margin = Vector4.zero;
+            RectTransform textRect = row.label.rectTransform;
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(75f, 0f);
+            textRect.offsetMax = new Vector2(-12f, 0f);
+
+            if (row.number == null && row.root.transform.Find("WordNumber") is RectTransform existing)
+                row.number = existing.GetComponent<TMP_Text>();
+
+            if (row.number == null)
+            {
+                var number = new GameObject("WordNumber", typeof(RectTransform), typeof(TextMeshProUGUI));
+                number.layer = row.root.layer;
+                number.transform.SetParent(row.root.transform, false);
+                row.number = number.GetComponent<TMP_Text>();
+                RectTransform numberRect = row.number.rectTransform;
+                numberRect.anchorMin = new Vector2(0f, 0f);
+                numberRect.anchorMax = new Vector2(0f, 1f);
+                numberRect.pivot = new Vector2(0f, .5f);
+                numberRect.anchoredPosition = new Vector2(17f, 0f);
+                numberRect.sizeDelta = new Vector2(53f, 0f);
+            }
+
+            ConfigureText(row.number, (index + 1).ToString("00"), row.label, 22f,
+                TextAlignmentOptions.MidlineLeft, palette.Secondary);
+            row.number.fontStyle = FontStyles.Normal;
         }
 
         public void Dispose()

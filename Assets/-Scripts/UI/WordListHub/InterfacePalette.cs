@@ -19,15 +19,16 @@ namespace Words.UiMockups.WordListHub
 
         private static readonly Dictionary<string, InterfacePalette> Schemes = new()
         {
+            // Keep the original saved ID for the neutral default panel theme.
             ["blue"] = new InterfacePalette
             {
-                Shell = Rgb(0xE3E5ED), Pane = Rgb(0xC7CDD9), Detail = Rgb(0xE8EAF1),
-                Tile = Rgb(0xF7F8FB), Selection = Rgb(0xC6D3E6), Tab = Rgb(0xB3C3DB),
-                Control = Rgb(0xDCE0EA), Group = Rgb(0xDCE1EB), Track = Rgb(0xB8C0CF),
-                Paper = Rgb(0xFDFDFF), Primary = Rgb(0xD9C2CF), Danger = Rgb(0xE6D1D6),
-                Ink = Rgb(0x2D3548), Secondary = Rgb(0x48566A), Accent = Rgb(0x3E5473),
-                TabInk = Rgb(0x243751), Reward = Rgb(0x73502F), DangerInk = Rgb(0x75384B),
-                Muted = Rgb(0x687289), Handle = Rgb(0x8192AD), Shade = Scrim(0x38415B70),
+                Shell = Rgb(0xEEEFF0), Pane = Rgb(0xD6D7D9), Detail = Rgb(0xF2F2F2),
+                Tile = Rgb(0xFBFBFB), Selection = Rgb(0xD6D7D9), Tab = Rgb(0xDBDCDE),
+                Control = Rgb(0xE3E4E5), Group = Rgb(0xE6E7E8), Track = Rgb(0xC9CACC),
+                Paper = Rgb(0xFFFFFF), Primary = Rgb(0xF8C29D), Danger = Rgb(0xE6D1D6),
+                Ink = Rgb(0x2B2B2C), Secondary = Rgb(0x505153), Accent = Rgb(0x444547),
+                TabInk = Rgb(0x28292B), Reward = Rgb(0x73502F), DangerInk = Rgb(0x75384B),
+                Muted = Rgb(0x666769), Handle = Rgb(0x828385), Shade = Scrim(0x28282970),
             },
             ["mint"] = new InterfacePalette
             {
