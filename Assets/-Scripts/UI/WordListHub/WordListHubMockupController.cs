@@ -2803,7 +2803,7 @@ namespace Words.UiMockups.WordListHub
         {
             int count = tiles != null ? tiles.Count : 0;
             if (UsesPanelLayout && count > 0)
-                return LayoutPanelRows(tiles, availableWidth, topOffset);
+                return LayoutPanelTiles(tiles, availableWidth, topOffset);
             WordListHubTileGridMetrics metrics = WordListHubTileGridMetrics.Calculate(availableWidth, count);
             if (tiles == null || metrics.RowCount == 0)
                 return metrics.ContentHeight;
