@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;

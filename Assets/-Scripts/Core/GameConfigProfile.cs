@@ -50,8 +50,12 @@ public sealed class GameDefaultSettings
 [CreateAssetMenu(fileName = "GameConfigProfile", menuName = "Words/Game Config Profile")]
 public sealed class GameConfigProfile : ScriptableObject
 {
-#if UNITY_WEBGL && !UNITY_EDITOR
-    private void OnEnable()
+#if (UNITY_WEBGL || FELLOWSHIP_REVIEW) && !UNITY_EDITOR
+    private void OnEnable() => ApplyReviewDefaults();
+#endif
+
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+    internal void ApplyReviewDefaults()
     {
         debugAnyKeyCompletesWord = unlockAllFeatures = ignoreProgressionLocks = false;
         enableSteamDiagnostics = false;

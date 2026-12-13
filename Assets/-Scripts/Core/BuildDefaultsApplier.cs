@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using UnityEngine;
 
 /// <summary>
@@ -35,7 +38,7 @@ public class BuildDefaultsApplier : MonoBehaviour
 
     void Awake()
     {
-        GameConfigProfile profile = config != null ? config.activeProfile : null;
+        GameConfigProfile profile = config != null ? config.RuntimeProfile : null;
         if (profile != null)
         {
             if (profile.resetLocalDataOnFirstRun)
@@ -56,7 +59,7 @@ public class BuildDefaultsApplier : MonoBehaviour
     /// </summary>
     public void ApplyMissingDefaults()
     {
-        GameConfigProfile profile = config != null ? config.activeProfile : null;
+        GameConfigProfile profile = config != null ? config.RuntimeProfile : null;
         if (profile != null)
             ApplyProfileDefaults(profile.defaults ?? new GameDefaultSettings());
         else

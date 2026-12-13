@@ -81,7 +81,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
             CommunityServiceState state = service.State;
             if (state.Availability == CommunityAvailability.Available)
             {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 return "Offline mockup. No matches for this view.";
 #else
                 return "Connected to Steam Community.";
@@ -470,7 +470,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
         if (string.IsNullOrWhiteSpace(localListId))
             return PublicationFailure("The selected My List identity is invalid.");
 
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         SetProgress(new MockupCommunityProgress("Preparing", null, "Preparing local publication…"));
 #else
         SetProgress(new MockupCommunityProgress("Preparing", null, "Preparing Workshop publication…"));
@@ -502,7 +502,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
                 CommunityPublishRequest request = CommunityServiceRegistry.ResolvePublicationRequest(localListId);
                 if (request == null)
                     return PublicationFailure("The selected canonical My List could not be read for publishing.");
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 SetProgress(new MockupCommunityProgress("Creating", null, "Creating local item…"));
 #else
                 SetProgress(new MockupCommunityProgress("Creating", null, "Creating Workshop item…"));
@@ -529,7 +529,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
             {
                 if (cancellationToken.IsCancellationRequested)
                     return PublicationFailure("Publish was canceled before upload.");
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 SetProgress(new MockupCommunityProgress("Publishing", null, "Publishing locally…"));
 #else
                 SetProgress(new MockupCommunityProgress("Uploading", null, "Uploading word list to Workshop…"));
@@ -546,7 +546,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
                 if (!result.Succeeded || result.Value == null)
                     return PublicationFailure(ErrorMessage(result.Error));
                 RaiseChanged();
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 return PublicationSuccess(result.Value, "Published locally. Only you can see this list.");
 #else
                 return PublicationSuccess(result.Value, "Published to Steam Workshop.");
@@ -592,7 +592,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
             if (!result.Succeeded)
                 return new MockupActionResult(false, ErrorMessage(result.Error));
 
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             return new MockupActionResult(true, "Withdrawn from the offline mockup.");
 #else
             return new MockupActionResult(true, "Workshop item permanently deleted.");
@@ -727,7 +727,7 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
         return MockupWordListProjection.CreateDiscoveryItem(
             item.Key.RemoteItemId.ToString(), item.Title, item.Description,
             ToMockupLanguage(item.Language),
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             WordListHubProductionBackend.ToEditorLines(item.PreviewContent),
 #else
             Array.Empty<string>(),
@@ -795,14 +795,14 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
             {
                 switch (progress.Stage)
                 {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                     case CommunityProgressStage.Downloading: message = "Saving local sample…"; break;
 #else
                     case CommunityProgressStage.Downloading: message = "Downloading from Steam Workshop…"; break;
 #endif
                     case CommunityProgressStage.Validating: message = "Validating the word list…"; break;
                     case CommunityProgressStage.Caching: message = "Saving the offline copy…"; break;
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                     case CommunityProgressStage.Uploading: message = "Publishing locally…"; break;
 #else
                     case CommunityProgressStage.Uploading: message = "Uploading to Steam Workshop…"; break;

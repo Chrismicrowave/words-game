@@ -85,12 +85,13 @@ public sealed class WordListHubGameBridge : MonoBehaviour
         foreach (var label in hubController.GetComponentsInChildren<TMPro.TMP_Text>(true))
             if (label.name == "Arrow" && label.text == "▾") label.text = "▼";
 #endif
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         foreach (var button in FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             Transform parent = button.transform.parent;
             if (button.name == "ChallengesDailyButton")
                 button.gameObject.SetActive(false);
+#if UNITY_WEBGL && !UNITY_EDITOR
             if (parent == null || parent.name != "HUD-Btns") continue;
             switch (button.name)
             {
@@ -124,6 +125,7 @@ public sealed class WordListHubGameBridge : MonoBehaviour
                     }
                     break;
             }
+#endif
         }
         // The reset flow opens this panel itself after the next frame.
         if (!gameCoordinator.IsHubVisible)
@@ -372,7 +374,17 @@ public sealed class WordListHubGameBridge : MonoBehaviour
         // Production Play has no mock-result callback. The active GameCoordinator
         // records the completed run and this bridge reopens the correct Hub page.
         hubController.HideHub();
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        if (item.IsChallenge) ShowChallengeTitle(item.Title);
+#endif
     }
+
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+    public void ShowChallengeTitle(string name)
+    {
+        ReviewChallengeTitle.Present(FindAnyObjectByType<UIController>(), name);
+    }
+#endif
 
     private void HandleCommunityPlayRequested(string remoteItemId, string contentHash)
     {

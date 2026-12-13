@@ -2,7 +2,7 @@
   "name": "Wildlife",
   "words": [
     "duck",
-    "koala",
-    "parrot"
+    "parrot",
+    "dodo"
   ]
 }

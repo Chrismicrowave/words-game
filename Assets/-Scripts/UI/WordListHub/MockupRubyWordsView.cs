@@ -379,7 +379,8 @@ namespace Words.UiMockups.WordListHub
                 var cells = new List<CellView>();
                 foreach (TokenData token in tokens)
                 {
-                    if (!token.IsHan && MeasureWidth(token.Text) > width)
+                    // Numbered English previews use a single bounded label, even for long quotes.
+                    if (!panelLayout && !token.IsHan && MeasureWidth(token.Text) > width)
                     {
                         foreach (string textElement in SplitTextElements(token.Text))
                             cells.Add(CreateCell(entryRoot, cellPool, cells.Count,
@@ -387,7 +388,7 @@ namespace Words.UiMockups.WordListHub
                     }
                     else
                     {
-                        cells.Add(CreateCell(entryRoot, cellPool, cells.Count, token));
+                        cells.Add(CreateCell(entryRoot, cellPool, cells.Count, token, width));
                     }
                 }
                 for (int cellIndex = cells.Count; cellIndex < cellPool.Count; cellIndex++)
@@ -523,7 +524,8 @@ namespace Words.UiMockups.WordListHub
             RectTransform parent,
             List<RectTransform> cellPool,
             int index,
-            TokenData token)
+            TokenData token,
+            float availableWidth = float.PositiveInfinity)
         {
             RectTransform cellRoot = index < cellPool.Count
                 ? cellPool[index]
@@ -553,6 +555,11 @@ namespace Words.UiMockups.WordListHub
             glyphLabel.text = token.Text;
             glyphLabel.fontSize = bodyFontSize;
             glyphLabel.fontStyle = panelLayout ? FontStyles.Bold : FontStyles.Normal;
+            if (panelLayout && !token.IsHan)
+            {
+                glyphLabel.alignment = TextAlignmentOptions.Left;
+                glyphLabel.overflowMode = TextOverflowModes.Truncate;
+            }
 
             RectTransform pinyinRect = pinyinLabel.rectTransform;
             pinyinRect.anchorMin = new Vector2(0f, 1f);
@@ -571,6 +578,11 @@ namespace Words.UiMockups.WordListHub
             float glyphWidth = token.IsHan
                 ? MeasureLabelWidth(glyphLabel, token.Text)
                 : MeasureTextRunWidth(glyphLabel, token.Text);
+            if (panelLayout && !token.IsHan && glyphWidth + 2f > availableWidth)
+            {
+                glyphLabel.text = FitPreview(glyphLabel, token.Text, availableWidth - 2f);
+                glyphWidth = MeasureTextRunWidth(glyphLabel, glyphLabel.text);
+            }
             float pinyinWidth = token.IsHan ? MeasureLabelWidth(pinyinLabel, token.Pinyin) : 0f;
             float width = Mathf.Max(glyphWidth, pinyinWidth);
             width += token.IsHan ? 6f : token.IsBreakCluster ? 0f : 2f;
@@ -651,6 +663,23 @@ namespace Words.UiMockups.WordListHub
             if (width <= 1f && layoutRoot.parent is RectTransform parentRect)
                 width = parentRect.rect.width;
             return Mathf.Max(1f, width - verticalLayout.padding.horizontal - HorizontalInset * 2f - (panelLayout ? NumberWidth : 0));
+        }
+
+        // The Hub font lacks U+2026. Measure the actual bold label and keep the source text intact.
+        private static string FitPreview(TMP_Text label, string value, float width)
+        {
+            const string dots = "...";
+            if (MeasureLabelWidth(label, dots) > width) return string.Empty;
+            int[] starts = StringInfo.ParseCombiningCharacters(value);
+            int low = 0, high = starts.Length - 1;
+            while (low < high)
+            {
+                int mid = (low + high + 1) / 2;
+                string candidate = value.Substring(0, starts[mid]).TrimEnd() + dots;
+                if (MeasureLabelWidth(label, candidate) <= width) low = mid;
+                else high = mid - 1;
+            }
+            return low == 0 ? dots : value.Substring(0, starts[low]).TrimEnd() + dots;
         }
 
         private float MeasureWidth(string value)

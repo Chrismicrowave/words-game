@@ -21,6 +21,7 @@
     "autoReferenced": true,
     "defineConstraints": [
         "!UNITY_WEBGL",
+        "!FELLOWSHIP_REVIEW",
         "WORD_ACHIEVEMENT_STEAMWORKS"
     ],
     "versionDefines": [

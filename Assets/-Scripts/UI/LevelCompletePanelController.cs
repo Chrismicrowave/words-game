@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -23,7 +26,7 @@ public class LevelCompletePanelController : MonoBehaviour
     private string displayedNextChallengeLoadError;
     private TextMeshProUGUI levelStatus;
     private TextMeshProUGUI resultDetails;
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
     private TMP_Text reviewNextLabel;
     private bool reviewLastChallenge;
 #endif
@@ -88,7 +91,7 @@ public class LevelCompletePanelController : MonoBehaviour
             Label(next, "Label", "Next level  [Enter]", 0, 0, 582, 86, 28, Ink);
         }
         Key(nextButton, true, fontSize: 30);
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         reviewNextLabel = nextButton.GetComponentInChildren<TMP_Text>();
 #endif
         nextButton.onClick.AddListener(HandleEnter);
@@ -129,7 +132,7 @@ public class LevelCompletePanelController : MonoBehaviour
         gameObject.SetActive(true);
         displayedNextChallengeLoadError = null;
         if (resultDetails != null) resultDetails.text = "";
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         reviewLastChallenge = challengeIndex + 1 >= LevelWordListProvider
             .ScanDirectory(LevelWordListProvider.GetChallengeDirectory()).Count;
         if (reviewNextLabel != null) reviewNextLabel.text = reviewLastChallenge
@@ -168,7 +171,7 @@ public class LevelCompletePanelController : MonoBehaviour
         if ((coordinator != null && coordinator.IsHubVisible)
             || (input != null && !input.CanRunOwnedModalConfirmation(this)))
             return;
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         if (reviewLastChallenge)
         {
             var manager = Services.Get<PhaseManager>();
@@ -257,6 +260,10 @@ public class LevelCompletePanelController : MonoBehaviour
         }
 
         CloseResultPanel();
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        if (wordListHubBridge != null)
+            wordListHubBridge.ShowChallengeTitle(phaseManager.ActiveProvider.DisplayName);
+#endif
     }
 
     private void ShowNextChallengeLoadError(string error)

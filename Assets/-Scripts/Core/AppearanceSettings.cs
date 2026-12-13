@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using System;
 using System.Collections.Generic;
 using UnityEngine;

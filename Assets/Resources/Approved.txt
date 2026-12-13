@@ -1,0 +1,262 @@
+# challenge 03 Snooze
+snooze
+one more minute
+snooze
+one more minute
+noon
+
+# challenge 04 Night Shift
+sunset
+still typing
+vacuum cleaner
+lift both feet
+still typing
+sunrise
+
+# challenge 05 Online
+sign in
+she is online
+type hello
+delete
+type hi
+she logs off
+
+# challenge 06 Dial-up
+dialling
+screech
+online
+download
+one second left
+Mum picks up
+dialling
+
+# challenge 07 A Good Start
+wake up
+get dressed
+catch the bus
+was a dream!
+get dressed
+miss the bus
+
+# challenge 08 Packing with a Cat
+suitcase open
+socks in
+cat in
+cat out
+shirts in
+cat back in
+
+# challenge 09 Final Version
+save as
+final
+final final
+final final final
+submit
+wrong file
+
+# challenge 10 Last Tram
+last tram
+your cheek
+against mine
+only in the glass
+
+# challenge 11 Same Ceiling
+cold floor
+warm shower
+hot coffee
+first sip
+alarm rings
+same ceiling
+
+# challenge 12 Pancake Flip
+hot pan
+butter melts
+flip
+look up
+still there
+get the broom
+
+# challenge 13 The Real Challenge
+maps ready
+dice ready
+snacks ready
+anyone free
+next month then
+
+# challenge 14 Digital Ticket
+tickets please
+open app
+please sign in
+code sent
+no signal
+
+# challenge 15 Just a Taste
+serves four
+just a taste
+serves three
+one more taste
+serves two
+one last taste
+serves one
+
+# challenge 16 Delivery Instructions
+baby asleep
+do not knock
+knock knock
+dog barks
+baby cries
+
+# challenge 17 Proof of Delivery
+delivered
+new photo
+nice door
+cute cat
+but not my door
+
+# challenge 18 Made It
+late again
+skip breakfast
+run
+made it
+look down
+slippers
+
+# challenge 19 The Rice Cooker
+wash rice
+add water
+lid on
+set the table
+raw rice
+press cook
+
+# challenge 20 Golden Brown
+toast
+golden
+golden brown
+one more second
+smoke alarm
+wave a tea towel
+
+# challenge 21 Group Project
+group chat
+anyone awake
+anyone
+submitted
+three people typing
+
+# challenge 22 Carry-on
+pack socks
+take out the cat
+pack shirts
+take out the cat again
+
+# challenge 23 Checklist
+passport, check
+phone, check
+wallet, check
+keys, check
+in the taxi
+did I lock the door?
+
+# challenge 24 Baggage Allowance
+weigh bag
+too heavy
+wear the coat
+wear both coats
+baggage tagged
+
+# challenge 25 Self Checkout
+scan
+beep
+scan
+beep
+unexpected item
+remove item
+put it back
+
+# challenge 26 Roll for Stealth
+sleeping dragon
+boots off
+roll for stealth
+natural one
+one eye opens
+
+# challenge 27 Treasure Chest
+treasure chest
+check for traps
+no traps
+open the lid
+teeth
+
+# challenge 28 One Line at a Time
+old photo
+one line at a time
+his hair
+his eyes
+my dad
+younger than me
+
+# challenge 29 Tickets Please
+tickets please
+left pocket
+right pocket
+every pocket
+in my hand
+
+# challenge 30 Dinner for Two
+first date
+garlic
+more garlic
+even more garlic
+got a mint?
+
+# challenge 31 Scrambled Eggs
+crack an egg
+a speck of shell
+one finger in
+two fingers in
+shell out
+next egg
+shell in
+
+# challenge 32 Mum’s Recipe
+Mum calls
+how's the soup?
+just like yours
+are you crying?
+just the onions
+
+# challenge 33 Just Milk
+milk
+no basket
+eggs
+eggs and bacon
+eggs and bacon and juice
+forgot the milk
+
+# challenge 34 One Tiny Change
+coat on
+new email
+tiny change
+one more tiny change
+coat off
+
+# challenge 35 Not a Date
+this is not a date
+your chair is too close
+you can let go now
+not yet
+
+# custom a431063001fb56f481543982f940857e this game origin
+skrrrt
+Melbourne
+No Food
+No Food and Drinks
+No Food and Drinks in the lab!
+Stop fueling wars
+
+# custom 9accc63d414d5bd4be4f6f30a554f9e6 custom-list-01
+Would you love me if i turn into a worm
+May the stars be with you
+Winter is definitely coming
+Gotta catch some of 'em

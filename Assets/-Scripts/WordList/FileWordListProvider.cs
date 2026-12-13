@@ -136,7 +136,7 @@ public class FileWordListProvider : IWordListProvider
 
     public static string GetWordListDirectory()
     {
-        return Path.Combine(Application.persistentDataPath, "WordLists");
+        return Path.Combine(GameStorage.Root, "WordLists");
     }
 
     public static List<string> GetAllWordListFiles()

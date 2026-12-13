@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -17,8 +20,15 @@ public static class ChallengeProgression
     public static string GetUnlockedCountKey(string trackPrefix) =>
         $"ChallengeUnlockedCount_{NormalizeTrackPrefix(trackPrefix)}";
 
-    public static string GetStarRatingKey(string trackPrefix, int challengeIndex) =>
-        $"ChallengeStar_{NormalizeTrackPrefix(trackPrefix)}{challengeIndex}";
+    public static string GetStarRatingKey(string trackPrefix, int challengeIndex)
+    {
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        // Keep existing stars with their original challenges after moving slot 02 to Custom.
+        if (Application.isPlaying && challengeIndex > 0 && string.IsNullOrEmpty(trackPrefix))
+            challengeIndex++;
+#endif
+        return $"ChallengeStar_{NormalizeTrackPrefix(trackPrefix)}{challengeIndex}";
+    }
 
     private static string NormalizeTrackPrefix(string trackPrefix) => trackPrefix ?? "";
 

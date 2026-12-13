@@ -132,7 +132,7 @@ public sealed class WordListLibraryService
             if (shared == null)
                 shared = new WordListLibraryService(
                     LevelWordListProvider.GetCustomDirectory(),
-                    Path.Combine(Application.persistentDataPath, "WordListLibrary.json"));
+                    Path.Combine(GameStorage.Root, "WordListLibrary.json"));
             return shared;
         }
     }

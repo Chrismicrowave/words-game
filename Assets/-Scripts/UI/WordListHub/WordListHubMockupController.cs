@@ -121,7 +121,7 @@ namespace Words.UiMockups.WordListHub
         private string selectedListId;
         private string selectedWorkshopManagementItemId;
         private string pendingDeleteWorkshopItemId;
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         private string pendingOfflinePublicationListId;
 #endif
         private List<WorkshopManagementRow> workshopManagementItems = new List<WorkshopManagementRow>();
@@ -252,6 +252,9 @@ namespace Words.UiMockups.WordListHub
         private void OnDisable()
         {
             AppearanceSettings.Changed -= RefreshPalette;
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+            EndTitlePulse();
+#endif
         }
 
         private void OnDestroy()
@@ -1015,7 +1018,7 @@ namespace Words.UiMockups.WordListHub
             MockupHubPageAccess libraryAccess = backend.GetPageAccess(WordListHubPage.Library);
             MockupHubPageAccess communityAccess = backend.GetPageAccess(WordListHubPage.Community);
             bool showLockLabels = productionMode;
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             communityNavigationBaseLabel = "Community\n<size=65%>Offline mockup</size>";
 #endif
             SetButtonLabel(sceneBindings.navLibrary,
@@ -1671,10 +1674,71 @@ namespace Words.UiMockups.WordListHub
             RefreshLibraryPage();
         }
 
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        // Pulse on selection, never on progress/layout refreshes. Use unscaled time while the Hub is open.
+        private Coroutine titlePulse;
+        private TMP_Text pulsingCard;
+        private TMP_Text pulsingDetail;
+        private Vector3 cardScale, detailScale;
+        private Image titleRule;
+
+        private void EndTitlePulse()
+        {
+            if (titlePulse != null) StopCoroutine(titlePulse);
+            titlePulse = null;
+            if (pulsingCard) pulsingCard.transform.localScale = cardScale;
+            if (pulsingDetail) pulsingDetail.transform.localScale = detailScale;
+            pulsingCard = pulsingDetail = null;
+            if (titleRule) titleRule.gameObject.SetActive(false);
+        }
+
+        private void AnimateChallengeSelection(TMP_Text card, TMP_Text detail)
+        {
+            EndTitlePulse();
+            if (!detail || !card || !isActiveAndEnabled) return;
+            pulsingCard = card;
+            pulsingDetail = detail;
+            cardScale = card.transform.localScale;
+            detailScale = detail.transform.localScale;
+            if (!titleRule)
+            {
+                titleRule = PanelPart<Image>(detail.transform, "Title underline");
+                titleRule.raycastTarget = false;
+                titleRule.color = ActionOrange;
+                var rect = titleRule.rectTransform;
+                rect.pivot = rect.anchorMin = rect.anchorMax = Vector2.zero;
+                rect.anchoredPosition = Vector2.zero;
+            }
+            titleRule.gameObject.SetActive(true);
+            titlePulse = StartCoroutine(PulseChallengeTitle());
+        }
+
+        private System.Collections.IEnumerator PulseChallengeTitle()
+        {
+            // Wait until the grid layout is stable. The title itself stays legible throughout.
+            yield return null;
+            float start = Time.unscaledTime;
+            while (pulsingCard && pulsingDetail && pulsingDetail.isActiveAndEnabled)
+            {
+                float t = (Time.unscaledTime - start) / .8f;
+                if (t >= 1f) break;
+                float pop = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t * 1.8f));
+                pulsingCard.transform.localScale = cardScale * (1f + .045f * pop);
+                pulsingDetail.transform.localScale = detailScale * (.90f + .1f * Mathf.SmoothStep(0, 1, t * 5) + .04f * pop);
+                float width = Mathf.Min(pulsingDetail.preferredWidth, pulsingDetail.rectTransform.rect.width);
+                float sweep = Mathf.SmoothStep(0, 1, t * 3.5f) * Mathf.SmoothStep(0, 1, (1f - t) * 3);
+                titleRule.rectTransform.sizeDelta = new Vector2(width * sweep, 5f);
+                yield return null;
+            }
+            titlePulse = null;
+            EndTitlePulse();
+        }
+#endif
+
         private void SelectChallengeItem(string localListId)
         {
             selectedChallengeId = localListId;
-            RefreshChallengesPage();
+            RefreshChallengesPage(true);
         }
 
         private void SelectDiscoveryItem(string remoteItemId)
@@ -2034,7 +2098,7 @@ namespace Words.UiMockups.WordListHub
             RefreshLibraryPage();
         }
 
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         private void ConfirmOfflinePublication(string listId)
         {
             ShowConfirmation("Publish to the offline mockup?",
@@ -2133,7 +2197,7 @@ namespace Words.UiMockups.WordListHub
                             : result.Message;
                     return new MockupActionResult(result != null && result.Succeeded, message);
                 },
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 "Published locally. Only you can see this list.",
 #else
                 "Workshop publication updated.",
@@ -2331,7 +2395,7 @@ namespace Words.UiMockups.WordListHub
                     + normalizedId + ". This action cannot be undone. Local lists and personal records are unchanged."
                 : "This permanently deletes Workshop item ID " + normalizedId
                     + " from Steam. This action cannot be undone. Local lists and personal records are unchanged.";
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             ShowConfirmation("Withdraw from the offline mockup?",
                 "The shared item will be removed. Your custom list stays in your library.",
                 "Withdraw", "Cancel", sceneBindings.modal.deleteList);
@@ -2354,7 +2418,7 @@ namespace Words.UiMockups.WordListHub
 
         private void ConfirmDeleteList()
         {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             if (!string.IsNullOrEmpty(pendingOfflinePublicationListId))
             {
                 string listId = pendingOfflinePublicationListId;
@@ -2378,7 +2442,7 @@ namespace Words.UiMockups.WordListHub
 
                 ObserveCommunityAction(
                     token => communityAsync.DeletePublishedItemAsync(remoteItemId, token),
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                     "Withdrawn. Your custom list is still available.",
 #else
                     "Workshop item permanently deleted.",
@@ -2699,7 +2763,7 @@ namespace Words.UiMockups.WordListHub
 
         private static string ChallengeRewardBannerLabel(string unlockRewardLabel)
         {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             return string.Empty;
 #else
             if (string.IsNullOrWhiteSpace(unlockRewardLabel))
@@ -3550,7 +3614,7 @@ namespace Words.UiMockups.WordListHub
             // SetText(library.recordStars, new string('★', earnedStars) + new string('☆', 5 - earnedStars));
             // SetText(library.recordTime, item.BestTimeSeconds.HasValue
             //     ? item.BestTimeSeconds.Value.ToString("0.0") + " s" : "No run yet");
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             SetText(library.detailWordsLabel, string.Empty);
 #else
             SetText(library.detailWordsLabel, "WORDS  " + item.WordCount);
@@ -3641,7 +3705,7 @@ namespace Words.UiMockups.WordListHub
                 : useDeleteAction
                     ? deletionPendingForActive ? "Retry permanent delete" : "Permanently delete Workshop item"
                     : productionMode && needsStatusRefresh ? "Refresh status" : "Publish";
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             SetLibraryAction(library.publish, useDeleteAction ? "Withdraw" : "Publish locally",
                 showPrimaryWorkshopAction,
                 useDeleteAction
@@ -4689,7 +4753,7 @@ namespace Words.UiMockups.WordListHub
                         Math.Min(8, selectedCommunityContentHash.Length))
                     : "COMMUNITY CONTENT")
                 : "SAMPLE CONTENT";
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             contentLabel = "OFFLINE MOCKUP";
 #endif
             SetText(community.detailMetadata, contentLabel + "  ·  " + LanguageLabel(item.Language)
@@ -4713,7 +4777,7 @@ namespace Words.UiMockups.WordListHub
             if (community.download != null && community.download.button != null)
                 community.download.button.interactable = !item.IsDownloaded;
             SetCommunityAction(community.play, "Play", true, () => BeginMockPlay(item.RemoteItemId));
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             SetCommunityAction(community.report, null, false, null);
 #else
             SetCommunityAction(community.report,
@@ -4826,7 +4890,7 @@ namespace Words.UiMockups.WordListHub
             view.gameObject.SetActive(true);
         }
 
-        private void RefreshChallengesPage()
+        private void RefreshChallengesPage(bool userSelection = false)
         {
             if (!productionMode)
             {
@@ -4844,6 +4908,9 @@ namespace Words.UiMockups.WordListHub
                 || challenges.rowTemplate == null)
                 throw new InvalidOperationException("Production challenge page bindings are missing.");
 
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+            EndTitlePulse();
+#endif
             SetText(challenges.description, string.Empty);
             List<MockupWordList> items = backend.QueryChallenges().ToList();
             PrepareManualTileContent(challenges.listContent);
@@ -4924,6 +4991,10 @@ namespace Words.UiMockups.WordListHub
                     : Math.Max(1, selectedIndex + 1);
                 RenderChallengeDetail(challenges, selected, challengeNumber);
                 if (UsesPanelLayout) LayoutChallengeActions();
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+                if ((userSelection || !hubVisible) && selected.CanRevealChallengeDetails)
+                    AnimateChallengeSelection(rows[selected.Id].title, challenges.detailTitle);
+#endif
             }
 
             if (challenges.detailPane != null)
@@ -5015,7 +5086,7 @@ namespace Words.UiMockups.WordListHub
                 challengeRubyWordsView.LayoutRoot.gameObject.SetActive(true);
 
             SetChallengeDetailHeader(binding, selected);
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             SetText(binding.detailWordsLabel, string.Empty);
 #else
             SetText(binding.detailWordsLabel, "WORDS  " + selected.WordCount);
@@ -5034,7 +5105,7 @@ namespace Words.UiMockups.WordListHub
                 binding.play.button.interactable = canPlay;
             if (binding.copyToCustom.button != null)
                 binding.copyToCustom.button.interactable = canPlay && canCopy;
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             if (canPlay && !canCopy && productionMode)
             {
                 SetText(binding.status, "Finish Level 1 to unlock the other lists.");
@@ -5202,7 +5273,7 @@ namespace Words.UiMockups.WordListHub
 
         private string CommunityTrustNote()
         {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             return "Offline mockup. Community activity stays in this session.";
 #else
             return productionMode
@@ -5804,7 +5875,7 @@ namespace Words.UiMockups.WordListHub
 
         private void CloseDialog()
         {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             pendingOfflinePublicationListId = null;
 #endif
             pendingImportToken = null;

@@ -457,39 +457,120 @@ public class LevelWordListProvider : IWordListProvider
         }
     }
 
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
 #if UNITY_WEBGL && !UNITY_EDITOR
-    // StreamingAssets are URLs in the browser. Keep the real file-based provider and
-    // give it only the curated selection, independent of the browser locale.
     [System.Runtime.InteropServices.DllImport("__Internal")]
     public static extern string FellowshipRead(int slot);
+#else
+    // Keep the same four editable files as the browser launcher, next to the review executable.
+    private static readonly string[] ReviewFiles = { "English", "Chinese", "CommunityEnglish", "CommunityChinese" };
+
+    [Serializable]
+    private sealed class ReviewList
+    {
+        public string name, description;
+        public List<string> words = new List<string>();
+        public List<ChineseWordEntry> chineseWords = new List<ChineseWordEntry>();
+        public List<MixedWordEntry> mixedWords = new List<MixedWordEntry>();
+    }
+
+    public static string FellowshipRead(int slot)
+    {
+#if UNITY_EDITOR
+        string file = Path.Combine(Application.dataPath, "..", "Tools", "Lists", ReviewFiles[slot] + ".txt");
+#else
+        string file = Path.Combine(Application.dataPath, "..", "Lists", ReviewFiles[slot] + ".txt");
+#endif
+        if (!File.Exists(file)) return null;
+        var list = new ReviewList();
+        try
+        {
+            foreach (string raw in File.ReadLines(file, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("#")) { list.description = line.Substring(1).Trim(); continue; }
+                if (list.name == null) { list.name = line; continue; }
+                if (slot % 2 == 0)
+                {
+                    if (!IsEnglish(line)) throw new FormatException("Expected an English word.");
+                    list.words.Add(line.ToLowerInvariant());
+                    continue;
+                }
+                var parts = line.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                string display = parts[0];
+                if (parts.Length != display.Length + 1)
+                    throw new FormatException("Expected one syllable per character.");
+                var entries = new List<ChinesePhaseEntry>();
+                for (int i = 0; i < display.Length; i++)
+                {
+                    if (display[i] < '\u3400' || display[i] > '\u9fff' || !IsEnglish(parts[i + 1]))
+                        throw new FormatException("Invalid Chinese or pinyin.");
+                    entries.Add(new ChinesePhaseEntry { character = display[i].ToString(), pinyin = parts[i + 1] });
+                }
+                if (slot == 1)
+                    list.mixedWords.Add(new MixedWordEntry { segments = new List<MixedSegmentData> {
+                        new MixedSegmentData { type = "chinese", entries = entries } } });
+                else
+                {
+                    list.words.Add(display);
+                    list.chineseWords.Add(new ChineseWordEntry { display = display, entries = entries });
+                }
+            }
+            if (list.words.Count == 0 && list.mixedWords.Count == 0)
+                throw new FormatException("No entries.");
+            return JsonUtility.ToJson(list);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is FormatException)
+        {
+            Debug.LogWarning("Using built-in review list for " + file + ": " + e.Message);
+            return null;
+        }
+    }
+
+    private static bool IsEnglish(string value)
+    {
+        foreach (char c in value)
+            if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z')) return false;
+        return value.Length > 0;
+    }
+#endif
 
     private static string reviewDirectory;
+#if UNITY_EDITOR
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void RefreshReviewLists() => reviewDirectory = null;
+#endif
     public static string GetChallengeDirectory()
     {
+#if UNITY_EDITOR
+        if (!Application.isPlaying) return Path.Combine(Application.streamingAssetsPath, "Levels");
+#endif
         if (reviewDirectory != null) return reviewDirectory;
+#if UNITY_EDITOR
+        string dir = Path.Combine(GameStorage.Root, "ReviewLevels");
+#else
         string dir = Path.Combine(Application.temporaryCachePath, "ReviewLevels");
+#endif
         Directory.CreateDirectory(dir);
-        foreach (var level in Resources.LoadAll<TextAsset>("ReviewLevels"))
-        {
-            var source = FellowshipRead(level.name == "challenge_01" ? 0 : 1);
-            File.WriteAllText(Path.Combine(dir, level.name + ".txt"), source ?? level.text, Utf8NoBom);
-        }
+        var wildlife = FellowshipRead(0) ?? Resources.Load<TextAsset>("ReviewLevels/challenge_01").text;
+        File.WriteAllText(Path.Combine(dir, "challenge_01.txt"), wildlife, Utf8NoBom);
+        FellowshipCatalogue.WriteChallenges(dir);
         reviewDirectory = dir;
         return dir;
     }
 #else
     public static string GetChallengeDirectory() => Path.Combine(Application.streamingAssetsPath, "Levels");
 #endif
-    public static string GetCustomDirectory() => Path.Combine(Application.persistentDataPath, "Levels", "Custom");
+    public static string GetCustomDirectory() => Path.Combine(GameStorage.Root, "Levels", "Custom");
 
     public static void SeedCustomDirectoryIfEmpty()
     {
         string dir = GetCustomDirectory();
-        if (Directory.Exists(dir) && Directory.GetFiles(dir, "*.txt").Length > 0) return;
-#if UNITY_WEBGL && !UNITY_EDITOR
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "Hello World.txt"), "// u:" + Guid.NewGuid().ToString("N") + "\nhello\nworld", Utf8NoBom);
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        FellowshipCatalogue.SeedCustom(dir);
 #else
+        if (Directory.Exists(dir) && Directory.GetFiles(dir, "*.txt").Length > 0) return;
         string srcPath = Path.Combine(Application.streamingAssetsPath, "DefaultCustom", "custom-list-01.txt");
         if (!File.Exists(srcPath)) return;
         Directory.CreateDirectory(dir);
@@ -504,7 +585,14 @@ public class LevelWordListProvider : IWordListProvider
         if (!Directory.Exists(directory)) return providers;
         var files = Directory.GetFiles(directory, "*.txt");
         Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-        foreach (string file in files) providers.Add(new LevelWordListProvider(file, isEditable));
+        foreach (string file in files)
+        {
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+            // Previous previews cached Pinyin in slot 02. Leave that file and its records intact.
+            if (directory == reviewDirectory && Path.GetFileName(file) == "challenge_02.txt") continue;
+#endif
+            providers.Add(new LevelWordListProvider(file, isEditable));
+        }
         return providers;
     }
 

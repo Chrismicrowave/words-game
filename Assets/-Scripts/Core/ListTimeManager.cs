@@ -6,7 +6,7 @@ using UnityEngine;
 /// <summary>
 /// Persistent time records for challenge and custom word lists.
 ///
-/// Storage: single JSON file at Application.persistentDataPath/ListTimeRecords.json.
+/// Storage: single JSON file at GameStorage.Root/ListTimeRecords.json.
 /// Not stored in .txt files (players can't cheat by editing word files).
 ///
 /// Key format:
@@ -39,7 +39,7 @@ public static class ListTimeManager
         public List<TimeRecordEntry> entries = new List<TimeRecordEntry>();
     }
 
-    private static string FilePath => Path.Combine(Application.persistentDataPath, "ListTimeRecords.json");
+    private static string FilePath => Path.Combine(GameStorage.Root, "ListTimeRecords.json");
 
     /// <summary>Save a completion time for a list key.</summary>
     public static void SaveTime(string listKey, float totalTime, int phaseCount, int errors)

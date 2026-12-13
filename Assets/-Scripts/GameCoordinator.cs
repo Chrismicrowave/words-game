@@ -155,6 +155,10 @@ public class GameCoordinator : MonoBehaviour
         TryAttachSteamDiagnostics(phaseManager.ActiveProfile);
 #endif
 
+#if UNITY_EDITOR
+        // The desktop Editor can have a real Steam factory registered by its tooling.
+        wordAchievementPlatform = WordAchievementPlatformRegistry.CreateLocalOnly();
+#else
         try
         {
             steamClientSessionLease = SteamClientSessionRegistry.AcquireRuntime();
@@ -178,12 +182,13 @@ public class GameCoordinator : MonoBehaviour
             LogWordAchievementStorageWarning("Steam achievement integration is unavailable; continuing locally. "
                 + exception.Message);
         }
+#endif
         TryInitializeWordAchievementPlatform();
 
         try
         {
             string achievementProfileDirectory = System.IO.Path.Combine(
-                Application.persistentDataPath, "WordAchievementProfiles");
+                GameStorage.Root, "WordAchievementProfiles");
             wordAchievementProgress = new WordAchievementProgress(achievementProfileDirectory);
             string initialSteamId = GetCurrentWordAchievementUserId();
             if (!preventUnverifiedAchievementProfileRestore && TryActivateWordAchievementProfile(initialSteamId))
@@ -201,10 +206,8 @@ public class GameCoordinator : MonoBehaviour
         }
 
         // Restore last played list — challenge or custom
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         LevelWordListProvider.SeedCustomDirectoryIfEmpty();
-#endif
-#if UNITY_WEBGL && !UNITY_EDITOR
         string savedPath = "";
 #else
         string savedPath = freshHubAfterPlayerDataDeletion ? "" : PlayerPrefs.GetString("LevelPanel_LastPath", "");
@@ -819,7 +822,7 @@ public class GameCoordinator : MonoBehaviour
 
     private static string GetPreferredChallengeTrackPrefix(bool allowChineseAndMixed)
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         return ChallengeTrackResolver.EnglishTrackPrefix;
 #else
         try

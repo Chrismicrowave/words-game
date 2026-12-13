@@ -5,7 +5,7 @@ from functools import partial
 
 root = Path(__file__).resolve().parent
 site = root / 'Game'
-address = ('127.0.0.1', 8733)
+address = ('127.0.0.1', 8734)
 url = 'http://%s:%s/' % address
 lists = ['English', 'Chinese', 'CommunityEnglish', 'CommunityChinese']
 

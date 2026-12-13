@@ -365,7 +365,7 @@ namespace Words.Community
                 items.Add(new CommunitySummary(item.Key, item.Title, item.Author, item.Description,
                     item.Language, item.WordCount, item.LikeCount, item.IsLiked,
                     cachedKeys.Contains(item.Key), item.RemoteStatus)
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                     { PreviewContent = item.PreviewContent }
 #endif
                 );
@@ -380,7 +380,7 @@ namespace Words.Community
                 details.Language, details.WordCount, details.LikeCount, details.IsLiked,
                 downloaded, details.RemoteStatus, details.CommunityPageUri,
                 details.OwnerAccountId, details.ContentHash)
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 { PreviewContent = details.PreviewContent }
 #endif
             ;

@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using System.Collections.Generic;
 using System.Linq;
 using TMPro;
@@ -354,7 +357,7 @@ namespace Words.UiMockups.WordListHub
             if (p.detailSummary) Place(p.detailSummary, 0, 41, 532, 310);
             ActionKey(p.like, 24, 548, 112, 68);
             ActionKey(p.download, 148, 548, 143, 68);
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
             SetButtonActive(p.report, false);
             ActionKey(p.play, 303, 548, 253, 68, true);
 #else

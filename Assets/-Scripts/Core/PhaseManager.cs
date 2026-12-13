@@ -26,12 +26,12 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
     public IWordListProvider ActiveProvider => activeProvider;
     public IReadOnlyList<string> Words => words;
     public LanguageMode CurrentLanguageMode => activeProvider != null ? activeLanguageMode : LanguageMode.English;
-    public bool AllowChineseAndMixed => config != null && config.activeProfile != null
-        ? config.activeProfile.allowChineseAndMixed
+    public bool AllowChineseAndMixed => config != null && config.RuntimeProfile != null
+        ? config.RuntimeProfile.allowChineseAndMixed
         : allowChineseAndMixed;
-    public GameConfigProfile ActiveProfile => config != null ? config.activeProfile : null;
+    public GameConfigProfile ActiveProfile => config != null ? config.RuntimeProfile : null;
     public string PreferredProgressTrackPrefix => ChallengeTrackResolver.ResolvePreferredTrackPrefix(
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         AllowChineseAndMixed, "en");
 #else
         AllowChineseAndMixed, GetSelectedLocaleCode());

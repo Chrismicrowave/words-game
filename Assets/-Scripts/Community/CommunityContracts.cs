@@ -256,7 +256,7 @@ namespace Words.Community
 
     public class CommunitySummary
     {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         // Only local previews have the full, already validated payload before download.
         public WordListLibraryContent PreviewContent { get; internal set; }
 #endif

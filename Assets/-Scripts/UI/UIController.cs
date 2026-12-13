@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 // Assets/-Scripts/UI/UIController.cs
 using System.Collections;
 using System.Collections.Generic;
@@ -136,6 +139,14 @@ public class UIController : MonoBehaviour
         OnDisable();
         OnEnable();
         AttachHudLevelButtonSounds();
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        // Keep multi-line quotes below the rules. TMP fits the text inside this runtime-only box.
+        if (targetTextUI != null && targetTextUI.enableAutoSizing)
+        {
+            var box = targetTextUI.rectTransform;
+            box.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, Mathf.Min(box.rect.height, 196f));
+        }
+#endif
 
         actionPromptSettings = Services.Get<SettingsManager>();
         if (actionPromptSettings != null)

@@ -57,7 +57,7 @@ Promise.all(files.map(readList)).then(lists=>{
   return createUnityInstance(canvas,{
 
   dataUrl:'Build/Review.data.unityweb',frameworkUrl:'Build/Review.framework.js.unityweb',codeUrl:'Build/Review.wasm.unityweb',
-  streamingAssetsUrl:'StreamingAssets',companyName:'Unihood Studio',productName:'Sticky Words', productVersion:'Review 1',
+  streamingAssetsUrl:'StreamingAssets',companyName:'Unihood Studio',productName:'StickyWords Fellowship', productVersion:'Review 1',
   autoSyncPersistentDataPath:true,devicePixelRatio:Math.min(devicePixelRatio,1.5)
 },n=>{bar.value=n;label.textContent=n>=.9?'Starting…':'Loading '+Math.round(n*100)+'%'})
 }).then(()=>{

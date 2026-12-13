@@ -117,7 +117,7 @@ namespace Words.Community
             if (shared != null) return shared;
             try
             {
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 shared = BrowserCommunityGateway.CreateService();
 #else
                 shared = factory != null ? factory() : new UnavailableCommunityService();

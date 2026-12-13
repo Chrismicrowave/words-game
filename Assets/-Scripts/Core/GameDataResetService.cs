@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -187,7 +190,7 @@ public static class GameDataResetService
 
     public static GameResetPlan Preview(GameResetTargets targets)
     {
-        return Preview(targets, Application.persistentDataPath, new UnityGameResetPreferenceStore(), GetKnownChallengeCounts(Application.streamingAssetsPath));
+        return Preview(targets, GameStorage.Root, new UnityGameResetPreferenceStore(), GetKnownChallengeCounts(Application.streamingAssetsPath));
     }
 
     public static GameResetPlan Preview(
@@ -205,7 +208,7 @@ public static class GameDataResetService
 
     public static GameResetPlan PreviewPlayerDataDeletion(string currentAchievementProfileId)
     {
-        return PreviewPlayerDataDeletion(currentAchievementProfileId, Application.persistentDataPath,
+        return PreviewPlayerDataDeletion(currentAchievementProfileId, GameStorage.Root,
             new UnityGameResetPreferenceStore(), GetKnownChallengeCounts(Application.streamingAssetsPath));
     }
 
@@ -331,7 +334,7 @@ public static class GameDataResetService
     {
         return ApplyFirstRunReset(
             profile,
-            Application.persistentDataPath,
+            GameStorage.Root,
             new UnityGameResetPreferenceStore(),
             GetKnownChallengeCounts(Application.streamingAssetsPath),
             SystemFiles);

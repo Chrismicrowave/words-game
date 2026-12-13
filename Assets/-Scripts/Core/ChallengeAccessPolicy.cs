@@ -25,6 +25,11 @@ public static class ChallengeAccessPolicy
         if (challengeCap > 0 && challengeIndex >= challengeCap)
             return false;
 
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
+        // The review offers free choice after Wildlife, without granting any completion records.
+        if (UnityEngine.Application.isPlaying && profile != null && unlockedCount > 1)
+            return true;
+#endif
         if (profile != null)
         {
             return ChallengeProgression.IsChallengeIndexUnlocked(

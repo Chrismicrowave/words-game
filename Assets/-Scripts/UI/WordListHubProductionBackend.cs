@@ -243,7 +243,7 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
                 communityUnlockRequirement, communityMilestoneVisible);
             results.Add(Project(item, true, unlocked, trackStars, rewardLabel, index + 1,
                 challengeCompleted,
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
                 unlocked));
 #else
                 profile != null && profile.unlockAllFeatures));
@@ -968,7 +968,7 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
 
     private bool IsChineseTrackAvailable()
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         return false;
 #else
         PhaseManager phaseManager = Services.Get<PhaseManager>();

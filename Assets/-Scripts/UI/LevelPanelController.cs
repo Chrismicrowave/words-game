@@ -1,3 +1,6 @@
+#if UNITY_EDITOR
+using PlayerPrefs = FellowshipEditorPrefs;
+#endif
 using System.Collections.Generic;
 using System.IO;
 using System;
@@ -42,7 +45,7 @@ public class LevelPanelController : MonoBehaviour
 
     private GameConfigProfile ActiveProfile
     {
-        get => config != null ? config.activeProfile : null;
+        get => config != null ? config.RuntimeProfile : null;
     }
 
     public int LegacyChallengeCap => Mathf.Max(0, maxChallengeLevels);
@@ -280,7 +283,7 @@ public class LevelPanelController : MonoBehaviour
     /// <summary>Returns true when the current Unity locale is Chinese (zh-Hans).</summary>
     private static bool IsChineseLocale()
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
         return false;
 #else
         try

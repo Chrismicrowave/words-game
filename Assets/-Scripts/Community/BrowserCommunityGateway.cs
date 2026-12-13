@@ -1,4 +1,4 @@
-#if UNITY_WEBGL
+#if UNITY_EDITOR || UNITY_WEBGL || FELLOWSHIP_REVIEW
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace Words.Community
 {
-    /// <summary>Session-only platform simulation used by the Fellowship Web player.</summary>
+    /// <summary>Session-only platform simulation used by the Fellowship players and Editor.</summary>
     internal sealed class BrowserCommunityGateway : ICommunityGateway
     {
         private const uint LocalAppId = 1;
@@ -55,7 +55,6 @@ namespace Words.Community
 
         private BrowserCommunityGateway()
         {
-#if !UNITY_EDITOR
             for (int i = 0; i < 2; i++)
             {
                 var json = LevelWordListProvider.FellowshipRead(i + 2);
@@ -69,7 +68,6 @@ namespace Words.Community
                 });
             }
             if (items.Count > 0) return;
-#endif
             AddSample(1, "Keep Holding", "A message your fingers may disagree with.",
                 new WordListLibraryContent
                 {

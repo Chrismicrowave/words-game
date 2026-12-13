@@ -49,7 +49,9 @@ public static class MasterResetPlayModeHook
         if (state != PlayModeStateChange.ExitingEditMode)
             return;
 
-        if (ShouldIgnoreScenePath(UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path))
+        // Do not consume a pending production reset while previewing the review scene.
+        string path = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path;
+        if (path == "Assets/Scenes/mainGame.unity" || ShouldIgnoreScenePath(path))
             return;
 
         GameConfig config = AssetDatabase.LoadAssetAtPath<GameConfig>(GameConfigAssetPath);

@@ -1,9 +1,9 @@
 ﻿双击 Play.cmd 用浏览器试玩。需要电脑键盘。关闭命令行窗口即可停止服务。
-启动后在 Challenges 选中 Wildlife，点击 Play。依次完成 DUCK、KOALA 和 PARROT。每个词完成后松手，按 Enter 继续。通关后即可选择中文挑战、Custom List 和 Community。
+启动后在 Challenges 选中 Wildlife，点击 Play。依次完成 DUCK、PARROT 和 DODO。每个词完成后松手，按 Enter 继续。通关后可自由选关，也可在 Custom List 找到拼音示例 First Steps (Pinyin)。
 如果改过第一个英文词，就从你选的词开始。
 
 打开 Game\Lists 修改 TXT，保存为 UTF-8，刷新网页即可。无需重新打开 Unity。
-English.txt 和 Chinese.txt 是两个固定挑战。CommunityEnglish.txt 和 CommunityChinese.txt 是离线社区示例。
+English.txt 是首关。Chinese.txt 用于首次创建拼音自建示例，后续请在游戏里编辑。CommunityEnglish.txt 和 CommunityChinese.txt 是离线社区示例。
 第一行是标题。英文每行一个单词，使用英文字母。中文每行一个词，在汉字后用空格隔开每个字的无声调拼音，例如「你好 ni hao」。
 社区词表里以 # 开头的行是简介。可以修改内容，保留文件名。不要在文件里放私人信息，上传包会包含这四个文件。
 Custom List 在游戏内编辑，保存在当前浏览器。Community 中模拟发布和点赞仅限当前页面会话。
