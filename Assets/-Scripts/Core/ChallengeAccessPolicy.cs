@@ -15,9 +15,6 @@ public static class ChallengeAccessPolicy
     {
         if (challengeIndex < 0)
             return false;
-#if UNITY_WEBGL && !UNITY_EDITOR
-        return challengeIndex == 0 || GameConfigProfile.ReviewUnlocked;
-#else
 
         if (profile != null && profile.unlockAllFeatures)
             return true;
@@ -38,6 +35,5 @@ public static class ChallengeAccessPolicy
         // challenges always follow their configured cap and saved progression.
         return ChallengeProgression.IsChallengeIndexUnlocked(
             challengeIndex, unlockedCount, challengeCap);
-#endif
     }
 }

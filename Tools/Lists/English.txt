@@ -2,6 +2,3 @@ Wildlife
 duck
 koala
 parrot
-octopus
-penguin
-elephant

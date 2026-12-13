@@ -5034,6 +5034,13 @@ namespace Words.UiMockups.WordListHub
                 binding.play.button.interactable = canPlay;
             if (binding.copyToCustom.button != null)
                 binding.copyToCustom.button.interactable = canPlay && canCopy;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (canPlay && !canCopy && productionMode)
+            {
+                SetText(binding.status, "Finish Level 1 to unlock the other lists.");
+                return;
+            }
+#endif
             SetText(binding.status, canPlay
                 ? "Choose Play to start this challenge."
                 : "This completed challenge is locked by the active profile.");

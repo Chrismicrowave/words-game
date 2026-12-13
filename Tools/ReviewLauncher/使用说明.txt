@@ -1,5 +1,5 @@
 ﻿双击 Play.cmd 用浏览器试玩。需要电脑键盘。关闭命令行窗口即可停止服务。
-先依次按住 D、U、C、K，成功后松开。按 Enter 继续或点文件夹选择其他词表。
+启动后在 Challenges 选中 Wildlife，点击 Play。依次完成 DUCK、KOALA 和 PARROT。每个词完成后松手，按 Enter 继续。通关后即可选择中文挑战、Custom List 和 Community。
 如果改过第一个英文词，就从你选的词开始。
 
 打开 Game\Lists 修改 TXT，保存为 UTF-8，刷新网页即可。无需重新打开 Unity。

@@ -618,9 +618,6 @@ public class GameCoordinator : MonoBehaviour
             }
         }
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-        GameConfigProfile.UnlockReview();
-#endif
         Services.Get<GameStateManager>().TransitionTo(GameState.PhaseComplete);
         if (!Services.Get<PhaseManager>().HasMorePhases)
         {

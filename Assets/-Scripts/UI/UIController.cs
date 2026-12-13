@@ -417,14 +417,6 @@ public class UIController : MonoBehaviour
 
     private void HandlePhaseCompleted()
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
-        var phase = Services.Get<PhaseManager>();
-        if (phase != null && phase.CurrentPhaseIndex == 0 && phase.CurrentLevelMode == LevelMode.Challenge)
-        {
-            statusTextUI.text = "Press Enter to continue or open the folder to try other lists.";
-            return;
-        }
-#endif
         statusTextUI.text = LocalizationService.Get("Gameplay", "Gameplay.PhaseComplete");
     }
 

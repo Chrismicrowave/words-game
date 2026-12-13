@@ -3,9 +3,6 @@
   "words": [
     "duck",
     "koala",
-    "parrot",
-    "octopus",
-    "penguin",
-    "elephant"
+    "parrot"
   ]
 }

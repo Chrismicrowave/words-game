@@ -153,6 +153,7 @@ namespace Words.UiMockups.WordListHub
             caption.text = !access.IsAvailable
                 ? (zh ? "当前版本暂不开放此功能。" : "Unavailable in this profile.")
                 : zh ? $"完成 {access.RequiredChallenges} 个{track}挑战后解锁。"
+                : access.RequiredChallenges == 1 ? "Finish Level 1 to unlock this tab."
                 : $"Complete {access.RequiredChallenges} {track} challenges to unlock this tab.";
             InkText(caption, 33, palette.Ink, true, TextAlignmentOptions.Left, true);
             Place(caption, 44, 133, 487, 145);

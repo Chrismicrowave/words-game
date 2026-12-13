@@ -94,14 +94,6 @@ public sealed class WordListHubGameBridge : MonoBehaviour
             if (parent == null || parent.name != "HUD-Btns") continue;
             switch (button.name)
             {
-                case "LevelBtn":
-                    button.interactable = GameConfigProfile.ReviewUnlocked;
-                    if (!button.interactable)
-                        Services.Get<GameStateManager>().OnPhaseCompleted += () =>
-                        {
-                            if (button != null) button.interactable = true;
-                        };
-                    break;
                 case "InfoBtn":
                 case "TimerBtn":
                 case "SettingsBtn":
@@ -133,6 +125,9 @@ public sealed class WordListHubGameBridge : MonoBehaviour
                     break;
             }
         }
+        // The reset flow opens this panel itself after the next frame.
+        if (!gameCoordinator.IsHubVisible)
+            ShowChallenges();
 #endif
     }
 
@@ -277,9 +272,6 @@ public sealed class WordListHubGameBridge : MonoBehaviour
 
     public void ShowChallenges()
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
-        if (!GameConfigProfile.ReviewUnlocked) return;
-#endif
         if (hubController == null) return;
         hubController.ShowHub(WordListHubPage.Challenges);
     }
