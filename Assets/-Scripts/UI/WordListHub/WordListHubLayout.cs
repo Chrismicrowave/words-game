@@ -200,15 +200,21 @@ namespace Words.UiMockups.WordListHub
             Tab(s.navChallenges, 0, page == Page.Challenges);
             Tab(s.navLibrary, 1, page == Page.Library);
             Tab(s.navCommunity, 2, page == Page.Community);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            const float tabWidth = 482;
+            SetButtonActive(s.navAchievements, false);
+#else
+            const float tabWidth = 361;
             Tab(s.navAchievements, 3, page == Page.Achievements);
+#endif
 
             void Tab(WordListHubSceneBindings.ButtonBinding binding, int i, bool selected)
             {
                 if (binding?.button == null) return;
-                PanelButton(binding.button, binding.label, 32+363*i, 19, 361, 89,
+                PanelButton(binding.button, binding.label, 32+(tabWidth+2)*i, 19, tabWidth, 89,
                     selected ? palette.Shell : palette.Pane, selected ? palette.Ink : palette.Secondary, 28);
                 var bar = PanelPart<Image>(binding.button.transform, "CurrentTabLine");
-                Place(bar, 0, 0, 361, 6);
+                Place(bar, 0, 0, tabWidth, 6);
                 bar.color = ActionOrange;
                 bar.enabled = selected;
             }
@@ -352,8 +358,13 @@ namespace Words.UiMockups.WordListHub
             if (p.detailSummary) Place(p.detailSummary, 0, 41, 532, 310);
             ActionKey(p.like, 24, 548, 112, 68);
             ActionKey(p.download, 148, 548, 143, 68);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SetButtonActive(p.report, false);
+            ActionKey(p.play, 303, 548, 253, 68, true);
+#else
             ActionKey(p.report, 303, 548, 117, 68, false, true);
             ActionKey(p.play, 432, 548, 124, 68, true);
+#endif
         }
 
         private void SetupAchievementPanel(WordListHubSceneBindings.AchievementsPageBinding p)
@@ -440,7 +451,11 @@ namespace Words.UiMockups.WordListHub
         {
             bool levels = currentPage == Page.Challenges;
             bool feed = currentPage == Page.Community;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            int columns = levels ? 2 : 1;
+#else
             int columns = levels ? 3 : 1;
+#endif
             float gap = levels ? 16 : 9;
             float w = (width - gap * (columns - 1)) / columns;
             float h = levels ? 176 : feed ? 111 : 87;
