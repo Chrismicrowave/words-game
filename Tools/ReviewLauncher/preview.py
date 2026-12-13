@@ -60,8 +60,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def launch():
     if not (site/'index.html').is_file(): raise FileNotFoundError('Missing Game/index.html')
     show = '--no-browser' not in sys.argv
+    class PreviewServer(http.server.ThreadingHTTPServer):
+        allow_reuse_address = False
     try:
-        server = http.server.ThreadingHTTPServer(address,partial(Handler,directory=str(site)))
+        server = PreviewServer(address,partial(Handler,directory=str(site)))
     except OSError:
         with urllib.request.urlopen(url,timeout=2) as r:
             if b'<title>Sticky Words</title>' not in r.read(2000): raise
