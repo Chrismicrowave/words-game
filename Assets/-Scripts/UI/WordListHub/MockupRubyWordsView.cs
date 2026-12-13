@@ -322,6 +322,31 @@ namespace Words.UiMockups.WordListHub
             RebuildEntries();
         }
 
+        private bool panelLayout;
+        private const int NumberWidth = 58;
+
+        internal void EnablePanelLayout()
+        {
+            panelLayout = true;
+            verticalLayout.spacing = 6;
+            lastWidth = -1f;
+        }
+
+        private void NumberEntry(RectTransform entry, int ordinal, float height)
+        {
+            var number = entry.Find("WordNumber")?.GetComponent<TMP_Text>();
+            if (!number)
+                number = CreateRectTransform("WordNumber", entry).gameObject.AddComponent<TextMeshProUGUI>();
+            ConfigureLabel(number);
+            number.text = ordinal.ToString("00");
+            number.fontSize = 20;
+            number.color = InterfacePalette.Current.Secondary;
+            var rect = number.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(NumberWidth - 8, height);
+        }
+
         public void RefreshLayoutIfNeeded()
         {
             float width = AvailableWidth();
@@ -368,7 +393,12 @@ namespace Words.UiMockups.WordListHub
                 for (int cellIndex = cells.Count; cellIndex < cellPool.Count; cellIndex++)
                     cellPool[cellIndex].gameObject.SetActive(false);
 
-                entriesHeight += LayoutEntry(entryRoot, entryElement, cells, width);
+                // Plain words need no empty pronunciation band. Preserve it for all mixed/CJK entries.
+                float rowHeight = panelLayout && !tokens.Exists(token => token.IsHan)
+                    ? Mathf.Max(51f, glyphBandHeight) : cellHeight;
+                entryElement.minHeight = rowHeight;
+                if (panelLayout) NumberEntry(entryRoot, wordIndex + 1, rowHeight);
+                entriesHeight += LayoutEntry(entryRoot, entryElement, cells, width, rowHeight);
                 entryCount++;
             }
 
@@ -453,7 +483,7 @@ namespace Words.UiMockups.WordListHub
             var cells = new List<RectTransform>();
             for (int i = 0; i < entryRoot.childCount; i++)
             {
-                if (entryRoot.GetChild(i) is RectTransform cell)
+                if (entryRoot.GetChild(i) is RectTransform cell && cell.name != "WordNumber")
                     cells.Add(cell);
             }
             return cells;
@@ -463,7 +493,7 @@ namespace Words.UiMockups.WordListHub
             RectTransform entryRoot,
             LayoutElement entryElement,
             List<CellView> cells,
-            float availableWidth)
+            float availableWidth, float rowHeight)
         {
             float cursorX = 0f;
             float cursorY = 0f;
@@ -474,16 +504,16 @@ namespace Words.UiMockups.WordListHub
                 if (cursorX > 0f && cursorX + cellWidth > availableWidth)
                 {
                     cursorX = 0f;
-                    cursorY += cellHeight + WrapGap;
+                    cursorY += rowHeight + WrapGap;
                     rowCount++;
                 }
 
-                cell.Root.sizeDelta = new Vector2(cellWidth, cellHeight);
-                cell.Root.anchoredPosition = new Vector2(cursorX, -cursorY);
+                cell.Root.sizeDelta = new Vector2(cellWidth, rowHeight);
+                cell.Root.anchoredPosition = new Vector2(cursorX + (panelLayout ? NumberWidth : 0f), -cursorY);
                 cursorX += cellWidth + cell.GapAfter;
             }
 
-            float height = rowCount * cellHeight + (rowCount - 1) * WrapGap;
+            float height = rowCount * rowHeight + (rowCount - 1) * WrapGap;
             entryRoot.sizeDelta = new Vector2(0f, height);
             entryElement.preferredHeight = height;
             return height;
@@ -522,7 +552,7 @@ namespace Words.UiMockups.WordListHub
             ConfigureLabel(glyphLabel);
             glyphLabel.text = token.Text;
             glyphLabel.fontSize = bodyFontSize;
-            glyphLabel.fontStyle = FontStyles.Normal;
+            glyphLabel.fontStyle = panelLayout ? FontStyles.Bold : FontStyles.Normal;
 
             RectTransform pinyinRect = pinyinLabel.rectTransform;
             pinyinRect.anchorMin = new Vector2(0f, 1f);
@@ -620,7 +650,7 @@ namespace Words.UiMockups.WordListHub
                 width = sourceText.rectTransform.rect.width;
             if (width <= 1f && layoutRoot.parent is RectTransform parentRect)
                 width = parentRect.rect.width;
-            return Mathf.Max(1f, width - verticalLayout.padding.horizontal - HorizontalInset * 2f);
+            return Mathf.Max(1f, width - verticalLayout.padding.horizontal - HorizontalInset * 2f - (panelLayout ? NumberWidth : 0));
         }
 
         private float MeasureWidth(string value)

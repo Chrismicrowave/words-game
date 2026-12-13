@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using static SecondaryPanelStyle;
 
 /// <summary>
 /// Shows when a challenge level is fully cleared.
@@ -20,6 +21,80 @@ public class LevelCompletePanelController : MonoBehaviour
 
     private bool panelActive;
     private string displayedNextChallengeLoadError;
+    private TextMeshProUGUI levelStatus;
+    private TextMeshProUGUI resultDetails;
+
+    private void Awake()
+    {
+        if (transform is not RectTransform root || levelResultTMP == null) return;
+        var dim = root.Find("BG") as RectTransform;
+        if (dim != null)
+        {
+            Stretch(dim);
+            Paint(dim.GetComponent<Image>(), Dim, true);
+        }
+
+        var card = CreateRect(root, "Result card");
+        card.gameObject.AddComponent<Image>();
+        Card(root, card, 1096, 777, false);
+        Plate(card, "Result header", Paper, 0, 0, 1096, 309);
+        Plate(card, "Stat divider", Edge, 547, 358, 2, 144);
+        Plate(card, "Footer divider", Edge, 74, 612, 948, 2);
+
+        levelStatus = Label(card, "Level status", "", 38, 24, 1020, 58, 31, Muted, FontStyles.Normal,
+            TextAlignmentOptions.Center, PixelFont);
+        RestyleResultLabel(levelResultTMP, card, 38, 81, 1020, 118, 87, Ink);
+        levelResultTMP.font = BodyFont ?? levelResultTMP.font;
+        Fit(levelResultTMP, 28, 87);
+        RestyleResultLabel(starsTMP, card, 38, 194, 1020, 100, 75, Accent);
+        if (starsTMP != null) starsTMP.characterSpacing = 14;
+        Label(card, "Time label", "TIME", 94, 353, 452, 49, 28, Muted, align: TextAlignmentOptions.Center, font: PixelFont);
+        Label(card, "Retries label", "RETRIES", 550, 353, 452, 49, 28, Muted, align: TextAlignmentOptions.Center, font: PixelFont);
+        RestyleResultLabel(timeSpentTMP, card, 94, 406, 452, 95, 68, Ink);
+        RestyleResultLabel(retriesTMP, card, 550, 406, 452, 95, 68, Ink);
+        if (timeSpentTMP != null) timeSpentTMP.font = BodyFont ?? timeSpentTMP.font;
+        if (retriesTMP != null) retriesTMP.font = BodyFont ?? retriesTMP.font;
+        resultDetails = Label(card, "Result details", "", 74, 508, 948, 104, 24, Error,
+            FontStyles.Normal, TextAlignmentOptions.TopLeft, BodyFont);
+        resultDetails.textWrappingMode = TextWrappingModes.Normal;
+        resultDetails.richText = false;
+        Fit(resultDetails, 14, 24);
+
+        if (returnToChallengesButton != null)
+        {
+            returnToChallengesButton.transform.SetParent(card, false);
+            Position(returnToChallengesButton.transform as RectTransform, 74, 623, 348, 86);
+            Key(returnToChallengesButton, fontSize: 28);
+        }
+
+        var nextHint = root.Find("NextTMP");
+        var next = CreateRect(card, "Next level");
+        Position(next, 440, 623, 582, 86);
+        next.gameObject.AddComponent<Image>();
+        var nextButton = next.gameObject.AddComponent<Button>();
+        nextButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        if (nextHint != null && nextHint.TryGetComponent(out TextMeshProUGUI nextLabel))
+        {
+            nextHint.SetParent(next, false);
+            nextLabel.font = BodyFont ?? nextLabel.font;
+            nextLabel.text = "Next level  [Enter]";
+        }
+        else
+        {
+            Label(next, "Label", "Next level  [Enter]", 0, 0, 582, 86, 28, Ink);
+        }
+        Key(nextButton, true, fontSize: 30);
+        nextButton.onClick.AddListener(HandleEnter);
+    }
+
+    private static void RestyleResultLabel(TextMeshProUGUI label, Transform card, float x, float y,
+        float width, float height, float size, Color color)
+    {
+        if (label == null) return;
+        label.transform.SetParent(card, false);
+        Position(label.rectTransform, x, y, width, height);
+        Text(label, size, color, FontStyles.Bold, TextAlignmentOptions.Center);
+    }
 
     void OnEnable()
     {
@@ -43,17 +118,20 @@ public class LevelCompletePanelController : MonoBehaviour
     /// <summary>Called by GameCoordinator when a challenge is completed.</summary>
     public void Show(string levelName, int stars, float totalTime, int challengeIndex, int totalErrors)
     {
+        // The panel starts inactive in the scene, so create the view before filling it.
+        gameObject.SetActive(true);
         displayedNextChallengeLoadError = null;
+        if (resultDetails != null) resultDetails.text = "";
+        if (levelStatus != null) levelStatus.text = $"LEVEL {challengeIndex + 1:D2}    /    CLEARED";
         if (levelResultTMP != null)
-            levelResultTMP.text = $"Level {challengeIndex + 1:D2} - {levelName}\ncleared!";
+            levelResultTMP.text = levelStatus == null ? $"Level {challengeIndex + 1:D2} - {levelName}\ncleared!" : levelName;
         if (starsTMP != null)
             starsTMP.text = ChallengeProgression.GetStarDisplay(stars);
         if (timeSpentTMP != null)
-            timeSpentTMP.text = $"Time: {totalTime:F2}s";
+            timeSpentTMP.text = levelStatus == null ? $"Time: {totalTime:F2}s" : $"{totalTime:F2} s";
         if (retriesTMP != null)
-            retriesTMP.text = $"retries: {totalErrors}";
+            retriesTMP.text = levelStatus == null ? $"retries: {totalErrors}" : totalErrors.ToString();
 
-        gameObject.SetActive(true);
         panelActive = true;
 
         if (Services.Get<InputHandler>() != null)
@@ -66,7 +144,7 @@ public class LevelCompletePanelController : MonoBehaviour
         string detail = string.IsNullOrWhiteSpace(error)
             ? "The progress record could not be saved."
             : "Progress record not saved: " + error.Replace('<', '‹').Replace('>', '›');
-        levelResultTMP.text += "\n" + detail;
+        AppendResultDetail(detail);
     }
 
     private void HandleEnter()
@@ -164,11 +242,18 @@ public class LevelCompletePanelController : MonoBehaviour
             : error.Replace('<', '‹').Replace('>', '›');
         if (levelResultTMP != null && displayedNextChallengeLoadError != detail)
         {
-            levelResultTMP.text += "\n\nNext challenge unavailable: " + detail
-                + "\nReturn to Challenges to choose another list.";
+            AppendResultDetail("Next challenge unavailable: " + detail
+                + "\nReturn to Challenges to choose another list.");
             displayedNextChallengeLoadError = detail;
         }
         Debug.LogWarning("[LevelCompletePanelController] " + detail);
+    }
+
+    private void AppendResultDetail(string detail)
+    {
+        var target = resultDetails != null ? resultDetails : levelResultTMP;
+        if (target == null) return;
+        target.text = string.IsNullOrEmpty(target.text) ? detail : target.text + "\n" + detail;
     }
 
     private void CloseResultPanel()

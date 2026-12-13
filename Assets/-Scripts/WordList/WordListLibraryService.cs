@@ -466,6 +466,34 @@ public sealed class WordListLibraryService
         return true;
     }
 
+    public bool TryToggleFavorite(string localListId, out bool favorite, out string error)
+    {
+        favorite = false;
+        if (!CanWriteState(out error)) return false;
+        // Resolve the current editable file once, then update only the library index.
+        var item = FindById(localListId);
+        if (item == null || !item.IsEditable || item.Provider == null || !File.Exists(item.Provider.FilePath))
+        {
+            error = "The custom word list is unavailable or read-only.";
+            return false;
+        }
+
+        WordListLibraryEntry entry = FindEntry(localListId);
+        var previousTime = entry.modifiedAtUtc;
+        entry.isFavorite = !entry.isFavorite;
+        entry.modifiedAtUtc = NowUtc();
+        if (!PersistState())
+        {
+            entry.isFavorite = item.IsFavorite;
+            entry.modifiedAtUtc = previousTime;
+            error = sidecarLoadError ?? "Could not save the Library index.";
+            return false;
+        }
+        favorite = entry.isFavorite;
+        error = null;
+        return true;
+    }
+
     public bool TryUpdateMetadata(string localListId, string title, string description,
         IEnumerable<string> tags, bool favorite, out WordListLibraryItem item, out string error)
     {

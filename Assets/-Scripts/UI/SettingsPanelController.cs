@@ -4,10 +4,12 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.Localization;
+using UnityEngine.Localization.Settings;
 using UnityEngine.UI;
 using Words.UiMockups.WordListHub;
 
-public class SettingsPanelController : MonoBehaviour
+public partial class SettingsPanelController : MonoBehaviour
 {
     [SerializeField] private GameObject audioPanel;
     [SerializeField] private GameObject displayPanel;
@@ -87,7 +89,13 @@ public class SettingsPanelController : MonoBehaviour
 
     void OnEnable()
     {
+        if (settingsLayout == null && Application.isPlaying && settingsCardCanvasGroup != null
+            && audioPanel != null && displayPanel != null && gameplayPanel != null && customPanel != null)
+            settingsLayout = new SettingsLayout(this);
         AppearanceSettings.Changed += RefreshAppearance;
+        LocalizationSettings.SelectedLocaleChanged += RefreshLocale;
+        if (settingsLayout != null)
+            RefreshLocale(LocalizationSettings.SelectedLocale);
         RefreshAppearance();
         if (Services.Get<InputHandler>() != null) Services.Get<InputHandler>().SetGameplayBlocked(this, true);
         if (deletePlayerDataConfirmationRoot != null)
@@ -102,6 +110,7 @@ public class SettingsPanelController : MonoBehaviour
     void OnDisable()
     {
         AppearanceSettings.Changed -= RefreshAppearance;
+        LocalizationSettings.SelectedLocaleChanged -= RefreshLocale;
         if (deletePlayerDataTransitionCoroutine != null)
         {
             StopCoroutine(deletePlayerDataTransitionCoroutine);
@@ -135,6 +144,7 @@ public class SettingsPanelController : MonoBehaviour
     void Update()
     {
         appearancePicker?.TickPreview();
+        settingsLayout?.UpdateValues();
         Keyboard keyboard = Keyboard.current;
         HandleDeletePlayerDataCancelInput(keyboard != null && keyboard.escapeKey.wasPressedThisFrame);
     }
@@ -169,7 +179,7 @@ public class SettingsPanelController : MonoBehaviour
         {
             if (appearancePlaceholder != null) appearancePlaceholder.gameObject.SetActive(false);
             var label = customTabBtn.GetComponentInChildren<TMP_Text>(true);
-            appearancePicker = new AppearancePicker(customPanel.transform, label != null ? label.font : TMP_Settings.defaultFontAsset);
+            appearancePicker = new AppearancePicker(customPanel.transform, settingsLayout?.Font ?? (label != null ? label.font : TMP_Settings.defaultFontAsset));
         }
         SetActive(customPanel, gameplayPanel, audioPanel, displayPanel);
         SetTabColors(customTabBtn);
@@ -184,6 +194,15 @@ public class SettingsPanelController : MonoBehaviour
         tabActiveColor = palette.Tab;
         tabInactiveColor = palette.Tile;
         if (activeTab != null) RefreshTabs(palette);
+        settingsLayout?.Refresh(palette, activeTab);
+        if (usernameText != null)
+            usernameText.color = usernameEditing ? usernameEditColor : usernameDefaultColor;
+        appearancePicker?.Refresh();
+    }
+
+    private void RefreshLocale(Locale locale)
+    {
+        settingsLayout?.Localize(locale);
         appearancePicker?.Refresh();
     }
 
@@ -450,7 +469,7 @@ public class SettingsPanelController : MonoBehaviour
             if (usernameText != null)
                 usernameText.color = usernameDefaultColor;
         }
-        if (usernameOkBtn != null) usernameOkBtn.gameObject.SetActive(false);
+        if (usernameOkBtn != null) usernameOkBtn.gameObject.SetActive(settingsLayout != null);
         if (usernameBackBtn != null) usernameBackBtn.gameObject.SetActive(false);
     }
 
@@ -479,7 +498,7 @@ public class SettingsPanelController : MonoBehaviour
         // Return to default display
         if (usernameText != null)
             usernameText.color = usernameDefaultColor;
-        if (usernameOkBtn != null) usernameOkBtn.gameObject.SetActive(false);
+        if (usernameOkBtn != null) usernameOkBtn.gameObject.SetActive(settingsLayout != null);
         if (usernameBackBtn != null) usernameBackBtn.gameObject.SetActive(false);
     }
 
@@ -509,6 +528,7 @@ public class SettingsPanelController : MonoBehaviour
     private void SetActive(GameObject active, params GameObject[] inactive)
     {
         if (active != null) active.SetActive(true);
+        settingsLayout?.Show(active);
         foreach (var go in inactive)
             if (go != null) go.SetActive(false);
     }
@@ -521,6 +541,11 @@ public class SettingsPanelController : MonoBehaviour
 
     private void RefreshTabs(InterfacePalette palette)
     {
+        if (settingsLayout != null)
+        {
+            settingsLayout.ApplyTabs(activeTab);
+            return;
+        }
         foreach (Image tab in new[] { audioTabBtn, displayTabBtn, gameplayTabBtn, customTabBtn })
         {
             if (tab == null) continue;

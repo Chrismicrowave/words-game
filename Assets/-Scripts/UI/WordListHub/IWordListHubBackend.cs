@@ -3,6 +3,14 @@ using System.Collections.Generic;
 
 namespace Words.UiMockups.WordListHub
 {
+    /// <summary>Optional reuse of local progress reads during a synchronous page render only.</summary>
+    public interface IWordListHubPageReader
+    {
+        IDisposable BeginPageRead();
+        // Local IDs are captured before filtering, including hidden and non-matching lists.
+        IReadOnlyList<MockupWordList> QueryLibraryPage(MockupLibraryQuery query, ISet<string> localIds);
+    }
+
     /// <summary>Current access state for a gated Hub page.</summary>
     public sealed class MockupHubPageAccess
     {
@@ -52,6 +60,7 @@ namespace Words.UiMockups.WordListHub
         MockupWordListEdit CreateEditDraft(string localListId);
 
         bool ToggleFavorite(string localListId);
+        bool TryToggleFavorite(string localListId, out bool favorite, out string error);
         MockupActionResult TryToggleLike(string remoteItemId);
         MockupActionResult TryDownload(string remoteItemId);
         MockupActionResult TryReportAndHide(string remoteItemId);

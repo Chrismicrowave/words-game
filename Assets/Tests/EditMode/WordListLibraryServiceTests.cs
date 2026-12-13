@@ -405,6 +405,39 @@ public sealed class WordListLibraryServiceTests
     }
 
     [Test]
+    public void ToggleFavoritePersistsWithoutChangingWordsOrRecord()
+    {
+        Assert.IsTrue(service.TryCreateList("Fruit", English("pear", "lime"), out var list, out var error), error);
+        Assert.IsTrue(service.TryRecordRun(list.Provider, 14f, 2, 0, 3, out error), error);
+        byte[] original = File.ReadAllBytes(list.FilePath);
+
+        Assert.IsTrue(service.TryToggleFavorite(list.LocalListId, out bool liked, out error), error);
+        Assert.IsTrue(liked);
+        var reopened = NewService();
+        var saved = reopened.FindById(list.LocalListId);
+        Assert.IsTrue(saved.IsFavorite);
+        Assert.AreEqual(list.ContentRevision, saved.ContentRevision);
+        Assert.IsTrue(saved.CurrentRecord.HasRecord);
+        Assert.IsTrue(reopened.TryToggleFavorite(list.LocalListId, out liked, out error), error);
+        Assert.IsFalse(liked);
+        Assert.IsFalse(NewService().FindById(list.LocalListId).IsFavorite);
+        CollectionAssert.AreEqual(original, File.ReadAllBytes(list.FilePath));
+    }
+
+    [Test]
+    public void FailedFavoriteSaveDoesNotLeakIntoNextToggle()
+    {
+        Assert.IsTrue(service.TryCreateList("Fruit", English("pear"), out var list, out var error), error);
+        using (var lockFile = new FileStream(sidecarPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.IsFalse(service.TryToggleFavorite(list.LocalListId, out _, out error));
+
+        Assert.IsNotEmpty(error);
+        Assert.IsTrue(service.TryToggleFavorite(list.LocalListId, out bool liked, out error), error);
+        Assert.IsTrue(liked);
+        Assert.IsTrue(NewService().FindById(list.LocalListId).IsFavorite);
+    }
+
+    [Test]
     public void FailedRecordPersistenceDoesNotLeakIntoLaterSidecarSave()
     {
         Assert.IsTrue(service.TryCreateList("Failure", English("one"), out WordListLibraryItem item, out string error), error);

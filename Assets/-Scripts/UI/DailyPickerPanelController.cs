@@ -4,6 +4,8 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using UnityEngine.Localization.Settings;
+using static SecondaryPanelStyle;
 
 public class DailyPickerPanelController : MonoBehaviour
 {
@@ -21,6 +23,131 @@ public class DailyPickerPanelController : MonoBehaviour
     private List<DailyWordListProvider> allProviders = new List<DailyWordListProvider>();
     private DailyWordListProvider selectedProvider;
     private Image selectedDateImage;
+    private GameObject emptyState;
+    private TextMeshProUGUI emptyTitle;
+    private TextMeshProUGUI emptyExplanation;
+    private TextMeshProUGUI cancelLabel;
+    private GameObject[] listColumns;
+
+    private void Awake()
+    {
+        if (transform is not RectTransform root || root.Find("Card") is not RectTransform card) return;
+        Paint(root.GetComponent<Image>(), Dim, true);
+        Card(root, card, 1052, 667);
+        PositionText(card.Find("Title"), 44, 30, 861, 64, 42, FontStyles.Bold);
+        PositionText(card.Find("LabelDates"), 54, 207, 440, 36, 24, FontStyles.Bold);
+        PositionText(card.Find("LabelWords"), 560, 207, 440, 36, 24, FontStyles.Bold);
+
+        if (searchField != null)
+        {
+            Position(searchField.transform as RectTransform, 53, 130, 946, 62);
+            Input(searchField, 27);
+            Plate(card, "Search underline", Edge, 53, 190, 946, 3);
+        }
+        if (loadBtn != null)
+        {
+            Position(loadBtn.transform as RectTransform, 720, 528, 279, 70);
+            Key(loadBtn, true, fontSize: 27);
+        }
+
+        var close = card.Find("CloseBtn")?.GetComponent<Button>();
+        if (close != null)
+        {
+            Position(close.transform as RectTransform, 940, 31, 60, 60);
+            Key(close, background: Surface, fontSize: 35);
+        }
+
+        var cancel = CreateRect(card, "Cancel");
+        Position(cancel, 53, 528, 223, 70);
+        cancel.gameObject.AddComponent<Image>();
+        var cancelButton = cancel.gameObject.AddComponent<Button>();
+        cancelLabel = Label(cancel, "Cancel label", "", 0, 0, 223, 70, 25, Ink, font: chineseFontAsset);
+        Key(cancelButton);
+        cancelButton.onClick.AddListener(Close);
+
+        var dateScroll = card.Find("DateScrollView");
+        var wordScroll = card.Find("WordScrollView");
+        StyleScroll(dateScroll, 53);
+        StyleScroll(wordScroll, 536);
+        listColumns = new[] { card.Find("LabelDates")?.gameObject, card.Find("LabelWords")?.gameObject,
+            dateScroll?.gameObject, wordScroll?.gameObject };
+
+        emptyState = Plate(card, "Empty daily lists", Paper, 53, 227, 946, 232).gameObject;
+        emptyTitle = Label(emptyState.transform, "Empty heading", "", 20, 42, 906, 64, 38, Ink,
+            FontStyles.Bold, TextAlignmentOptions.Center, chineseFontAsset);
+        emptyExplanation = Label(emptyState.transform, "Empty message", "", 20, 113, 906, 59, 27, Muted,
+            FontStyles.Normal, TextAlignmentOptions.Center, chineseFontAsset);
+        emptyState.SetActive(false);
+        dateSelectedColor = Accent;
+        dateUnselectedColor = Secondary;
+    }
+
+    private static void PositionText(Transform element, float x, float y, float width, float height,
+        float size, FontStyles style)
+    {
+        if (element is not RectTransform rect) return;
+        Position(rect, x, y, width, height);
+        var label = rect.GetComponent<TextMeshProUGUI>();
+        if (label != null) label.font = BodyFont ?? label.font;
+        Text(label, size, Ink, style);
+        Fit(label, 14, size);
+    }
+
+    private static void StyleScroll(Transform scroll, float x)
+    {
+        if (scroll is not RectTransform rect) return;
+        Position(rect, x, 244, 463, 243);
+        Paint(rect.GetComponent<Image>(), Paper, true);
+        if (!rect.TryGetComponent(out ScrollRect scrollRect)) return;
+        if (scrollRect.viewport != null)
+            Paint(scrollRect.viewport.GetComponent<Image>(), Paper, true);
+        var layout = scrollRect.content?.GetComponent<VerticalLayoutGroup>();
+        if (layout != null)
+        {
+            layout.padding = new RectOffset(9, 9, 8, 8);
+            layout.spacing = 5;
+        }
+    }
+
+    private void RefreshEmptyState(int count)
+    {
+        if (emptyState == null) return;
+        bool showEmpty = count == 0 && selectedProvider == null;
+        emptyState.SetActive(showEmpty);
+        foreach (var column in listColumns)
+            if (column != null) column.SetActive(!showEmpty);
+
+        if (!showEmpty) return;
+        bool chinese = LocalizationSettings.SelectedLocale?.Identifier.Code.StartsWith("zh") == true;
+        emptyTitle.text = chinese
+            ? (allProviders.Count == 0 ? "没有每日词表" : "没有匹配的词表")
+            : (allProviders.Count == 0 ? "No lists available" : "No matching lists");
+        emptyExplanation.text = chinese
+            ? (allProviders.Count == 0 ? "此设备上没有每日词表。" : "试试其他搜索词。")
+            : (allProviders.Count == 0 ? "There are no daily lists on this device." : "Try another search term.");
+    }
+
+    private static void StyleItem(GameObject item, bool selectable)
+    {
+        if (item.TryGetComponent(out LayoutElement layout))
+            layout.preferredHeight = 46;
+        Paint(item.GetComponent<Image>(), selectable ? Secondary : Paper, selectable);
+        var label = item.GetComponentInChildren<TextMeshProUGUI>();
+        if (label != null) label.font = BodyFont ?? label.font;
+        Text(label, 26, Ink, selectable ? FontStyles.Bold : FontStyles.Normal);
+        Fit(label, 13, 26);
+        if (label != null) label.margin = new Vector4(12, 0, 12, 0);
+        if (item.TryGetComponent(out Button button) && selectable)
+        {
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.selectedColor = Color.white;
+            colors.highlightedColor = new Color32(234, 241, 248, 255);
+            colors.pressedColor = new Color32(210, 223, 236, 255);
+            colors.colorMultiplier = 1f;
+            button.colors = colors;
+        }
+    }
 
     void OnEnable()
     {
@@ -28,6 +155,8 @@ public class DailyPickerPanelController : MonoBehaviour
         selectedProvider = null;
         selectedDateImage = null;
         if (loadBtn != null) loadBtn.interactable = false;
+        if (cancelLabel != null)
+            cancelLabel.text = LocalizationService.Get("UI", "UI.PinyinPopup.CancelBtn");
 
         LoadAllLists();
         if (searchField != null)
@@ -74,11 +203,15 @@ public class DailyPickerPanelController : MonoBehaviour
     private void RefreshDateList(List<DailyWordListProvider> providers)
     {
         foreach (Transform child in listContent)
+        {
+            child.gameObject.SetActive(false);
             Destroy(child.gameObject);
+        }
 
         foreach (var provider in providers)
         {
             var item = Instantiate(listItemPrefab, listContent);
+            StyleItem(item, true);
             var label = item.GetComponentInChildren<TextMeshProUGUI>();
             if (label != null) label.text = provider.DisplayName;
 
@@ -87,7 +220,13 @@ public class DailyPickerPanelController : MonoBehaviour
             var captured = provider;
             if (btn != null)
                 btn.onClick.AddListener(() => OnDateClicked(captured, img));
+            if (provider == selectedProvider)
+            {
+                selectedDateImage = img;
+                if (img != null) img.color = dateSelectedColor;
+            }
         }
+        RefreshEmptyState(providers.Count);
     }
 
     private void OnDateClicked(DailyWordListProvider provider, Image btnImage)
@@ -107,6 +246,7 @@ public class DailyPickerPanelController : MonoBehaviour
         foreach (var word in provider.GetWords())
         {
             var item = Instantiate(listItemPrefab, wordContent);
+            StyleItem(item, false);
             var label = item.GetComponentInChildren<TextMeshProUGUI>();
             if (label != null)
             {
@@ -124,7 +264,10 @@ public class DailyPickerPanelController : MonoBehaviour
     {
         if (wordContent == null) return;
         foreach (Transform child in wordContent)
+        {
+            child.gameObject.SetActive(false);
             Destroy(child.gameObject);
+        }
     }
 
     public void OnLoadClicked()

@@ -25,12 +25,12 @@ MonoBehaviour:
   maxCustomLists: 0
   maxWordsPerList: 0
   allowChineseAndMixed: 1
-  unlockAllFeatures: 0
+  unlockAllFeatures: 1
   ignoreProgressionLocks: 1
   customUnlockLevels: 5
   communityEnabled: 1
   communityUnlockLevels: 10
-  debugAnyKeyCompletesWord: 1
+  debugAnyKeyCompletesWord: 0
   defaults:
     fullscreen: 0
     resolutionIndex: 1

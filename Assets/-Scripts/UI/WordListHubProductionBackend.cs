@@ -11,7 +11,7 @@ using Words.UiMockups.WordListHub;
 /// UI projections only; WordListLibraryService and LevelWordListProvider remain canonical.
 /// Community actions use the asynchronous service; cached downloads remain separate from the canonical Library.
 /// </summary>
-public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordListHubCommunityBackend
+public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordListHubCommunityBackend, IWordListHubPageReader
 {
     private const string EmptyListContentError = "Add at least one word before saving the list.";
 
@@ -39,11 +39,14 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
         && communityAsync != null && communityAsync.IsRemoteAuthenticated;
     public IWordListHubCommunityAsync CommunityAsync => communityAsync;
 
+    public IDisposable BeginPageRead() => levelPanel != null ? levelPanel.BeginHubProgressRead() : null;
+
     public MockupHubPageAccess GetPageAccess(WordListHubPage page)
     {
         if (page != WordListHubPage.Library && page != WordListHubPage.Community)
             return MockupHubPageAccess.OpenPreview;
 
+        using var read = BeginPageRead();
         int completed = levelPanel != null ? levelPanel.CompletedChallengesForHub : 0;
         string trackPrefix = levelPanel != null ? levelPanel.HubProgressTrackPrefix : string.Empty;
         string trackLabel = string.Equals(trackPrefix, ChallengeTrackResolver.ChineseTrackPrefix,
@@ -137,7 +140,9 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
         }
     }
 
-    public IReadOnlyList<MockupWordList> QueryLibrary(MockupLibraryQuery query)
+    public IReadOnlyList<MockupWordList> QueryLibrary(MockupLibraryQuery query) => QueryLibraryPage(query, null);
+
+    public IReadOnlyList<MockupWordList> QueryLibraryPage(MockupLibraryQuery query, ISet<string> localIds)
     {
         if (!IsLibraryOpen) return Array.Empty<MockupWordList>();
         query = query ?? new MockupLibraryQuery();
@@ -145,8 +150,12 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
             .Select(ProjectWithPublication)
             .Where(item => item != null)
             .ToList();
-        IReadOnlyList<MockupWordList> communityDownloads = communityAsync?.DownloadedItems
-            ?? Array.Empty<MockupWordList>();
+        if (localIds != null)
+            foreach (var item in canonical) localIds.Add(item.Id);
+        IReadOnlyList<MockupWordList> communityDownloads =
+            query.View == MockupLibraryView.All || query.View == MockupLibraryView.CommunityDownloads
+                ? communityAsync?.DownloadedItems ?? Array.Empty<MockupWordList>()
+                : Array.Empty<MockupWordList>();
         IEnumerable<MockupWordList> results;
 
         switch (query.View)
@@ -374,17 +383,18 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
 
     public bool ToggleFavorite(string localListId)
     {
-        if (!IsLibraryOpen) return false;
-        WordListLibraryItem item = library.FindById(localListId);
-        if (item == null)
-            return false;
+        return TryToggleFavorite(localListId, out bool favorite, out _) && favorite;
+    }
 
-        bool nextFavorite = !item.IsFavorite;
-        bool saved = library.TryUpdateMetadata(item.LocalListId, item.Title, item.Description,
-            item.Tags, nextFavorite, out _, out string error);
-        if (!saved)
-            UnityEngine.Debug.LogWarning("[WordListHub] Could not update favorite: " + error);
-        return saved && nextFavorite;
+    public bool TryToggleFavorite(string localListId, out bool favorite, out string error)
+    {
+        if (!IsLibraryOpen)
+        {
+            favorite = false;
+            error = LockedPageMessage(WordListHubPage.Library);
+            return false;
+        }
+        return library.TryToggleFavorite(localListId, out favorite, out error);
     }
 
     public MockupActionResult TryToggleLike(string remoteItemId) =>

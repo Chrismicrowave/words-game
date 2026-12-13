@@ -72,16 +72,47 @@ public class LevelPanelController : MonoBehaviour
         && ActiveProfile.unlockAllFeatures;
     public bool IsCommunityUnlockBypassedFromHub => ActiveProfile != null
         && ActiveProfile.unlockAllFeatures;
+    // A single pass over the challenge files serves every capability check in this render.
+    // Never carry progress across input events, changes to the active track or async operations.
+    private int progressReadDepth;
+    private int? progressDuringRead;
+
+    internal IDisposable BeginHubProgressRead() => new ProgressRead(this);
+
+    private sealed class ProgressRead : IDisposable
+    {
+        private readonly LevelPanelController owner;
+
+        internal ProgressRead(LevelPanelController owner)
+        {
+            this.owner = owner;
+            owner.progressReadDepth++;
+        }
+
+        public void Dispose()
+        {
+            if (--owner.progressReadDepth == 0)
+                owner.progressDuringRead = null;
+        }
+    }
+
     public int CompletedChallengesForHub
     {
         get
         {
-            var phaseManager = Services.Get<PhaseManager>();
-            return phaseManager != null
-                ? phaseManager.CompletedChallengesForProfile
-                : ChallengeProgression.GetCompletedChallengesForTrack(HubProgressTrackPrefix);
+            if (progressReadDepth == 0) return ReadCompletedChallenges();
+            return progressDuringRead ??= ReadCompletedChallenges();
         }
     }
+
+    private int ReadCompletedChallenges()
+    {
+        var phaseManager = Services.Get<PhaseManager>();
+        return phaseManager != null
+            ? phaseManager.CompletedChallengesForProfile
+            : ChallengeProgression.GetCompletedChallengesForTrack(HubProgressTrackPrefix);
+    }
+
     public int CustomUnlockRequirementForHub => ActiveProfile != null
         ? Mathf.Max(0, ActiveProfile.customUnlockLevels)
         : LegacyCustomUnlockThreshold;

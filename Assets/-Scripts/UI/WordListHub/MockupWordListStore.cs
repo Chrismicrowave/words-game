@@ -224,6 +224,13 @@ namespace Words.UiMockups.WordListHub
             };
         }
 
+        public bool TryToggleFavorite(string localListId, out bool favorite, out string error)
+        {
+            favorite = ToggleFavorite(localListId);
+            error = null;
+            return true;
+        }
+
         public bool ToggleFavorite(string mockId)
         {
             MockupWordList item = RequireList(mockId);

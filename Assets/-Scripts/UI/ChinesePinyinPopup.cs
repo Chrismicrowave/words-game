@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using static SecondaryPanelStyle;
 
 /// <summary>
 /// Popup shown when the user adds a phase containing Chinese characters.
@@ -40,6 +41,7 @@ public class ChinesePinyinPopup : MonoBehaviour
 
     void Awake()
     {
+        StylePopup();
         okBtn.onClick.AddListener(OnOK);
         cancelBtn.onClick.AddListener(OnCancel);
         // Bug 5: do NOT call SetActive(false) here — if the GO starts disabled in the Editor,
@@ -49,6 +51,109 @@ public class ChinesePinyinPopup : MonoBehaviour
         // Set Chinese font on pinyinField so Chinese punctuation (，。、etc.) renders correctly
         if (chineseFontAsset != null && pinyinField != null && pinyinField.textComponent != null)
             pinyinField.textComponent.font = chineseFontAsset;
+    }
+
+    private void StylePopup()
+    {
+        if (transform is not RectTransform root || root.Find("Card") is not RectTransform card) return;
+        Paint(root.Find("Dim")?.GetComponent<Image>(), Dim, true);
+        if (card.TryGetComponent(out VerticalLayoutGroup cardLayout)) cardLayout.enabled = false;
+        Card(root, card, 990, 704);
+
+        if (card.Find("Title") is RectTransform title)
+        {
+            Position(title, 44, 34, 812, 61);
+            var titleLabel = title.GetComponent<TextMeshProUGUI>();
+            if (titleLabel != null) titleLabel.font = BodyFont ?? titleLabel.font;
+            Text(titleLabel, 43, Ink, FontStyles.Bold);
+            Fit(titleLabel, 25, 43);
+        }
+
+        var preview = previewContainer as RectTransform;
+        Position(preview, 44, 118, 902, 156);
+        Paint(preview?.GetComponent<Image>(), Secondary, false);
+        if (preview != null && preview.TryGetComponent(out ContentSizeFitter fitter)) fitter.enabled = false;
+        if (preview != null && preview.TryGetComponent(out HorizontalLayoutGroup layout))
+        {
+            layout.spacing = 10;
+            layout.padding = new RectOffset(4, 4, 4, 4);
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = true;
+        }
+
+        StyleField(card.Find("CharRow"), charField, 296);
+        StyleField(card.Find("PinyinRow"), pinyinField, 407);
+        if (errorLabel != null)
+        {
+            Position(errorLabel.rectTransform, 44, 513, 902, 56);
+            Text(errorLabel, 23, Error, wrap: true);
+            Fit(errorLabel, 14, 23);
+        }
+
+        if (okBtn != null && okBtn.transform.parent is RectTransform footer)
+        {
+            if (footer.TryGetComponent(out HorizontalLayoutGroup controls)) controls.enabled = false;
+            Position(footer, 44, 586, 902, 68);
+            Position(cancelBtn.transform as RectTransform, 0, 0, 225, 68);
+            Position(okBtn.transform as RectTransform, 609, 0, 293, 68);
+            Key(cancelBtn, background: Secondary, fontSize: 25);
+            Key(okBtn, true, fontSize: 27);
+        }
+
+        var close = CreateRect(card, "Close");
+        Position(close, 889, 36, 58, 56);
+        var closeImage = close.gameObject.AddComponent<Image>();
+        Paint(closeImage, Surface, true);
+        var closeButton = close.gameObject.AddComponent<Button>();
+        closeButton.targetGraphic = closeImage;
+        closeButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        Label(close, "Close label", "×", 0, 0, 58, 54, 41, Muted, FontStyles.Bold,
+            TextAlignmentOptions.Center, BodyFont);
+        closeButton.onClick.AddListener(OnCancel);
+    }
+
+    private static void StyleField(Transform row, TMP_InputField field, float y)
+    {
+        if (row is not RectTransform rowRect || field == null) return;
+        if (row.TryGetComponent(out HorizontalLayoutGroup controls)) controls.enabled = false;
+        Position(rowRect, 44, y, 902, 100);
+        var label = row.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (label != null && !label.transform.IsChildOf(field.transform))
+        {
+            Position(label.rectTransform, 0, 0, 902, 32);
+            label.font = BodyFont ?? label.font;
+            Text(label, 22, Muted, FontStyles.Bold);
+        }
+        Position(field.transform as RectTransform, 0, 37, 902, 60);
+        Input(field, 30);
+        var underline = Plate(row, "Input underline", Edge, 0, 96, 902, 3);
+        underline.raycastTarget = false;
+    }
+
+    private static void StylePreviewCell(GameObject cell, bool chinese)
+    {
+        var image = cell.GetComponent<Image>() ?? cell.AddComponent<Image>();
+        Paint(image, Paper, false);
+        var layout = cell.GetComponent<LayoutElement>() ?? cell.AddComponent<LayoutElement>();
+        layout.minWidth = 0;
+        layout.preferredWidth = 26;
+        layout.flexibleWidth = 1;
+
+        if (cell.TryGetComponent(out VerticalLayoutGroup vertical))
+        {
+            vertical.padding = new RectOffset(5, 5, 10, 12);
+            vertical.spacing = 0;
+        }
+
+        foreach (var label in cell.GetComponentsInChildren<TextMeshProUGUI>(true))
+        {
+            bool reading = chinese && label.gameObject.name == "PinyinLabel";
+            Text(label, reading ? 28 : 57, reading ? Muted : Ink,
+                reading ? FontStyles.Normal : FontStyles.Bold, TextAlignmentOptions.Center);
+            Fit(label, 11, reading ? 28 : 57);
+        }
     }
 
     /// <summary>
@@ -106,7 +211,10 @@ public class ChinesePinyinPopup : MonoBehaviour
     private void BuildPreview()
     {
         foreach (Transform child in previewContainer)
+        {
+            child.gameObject.SetActive(false);
             Destroy(child.gameObject);
+        }
 
         _previewChineseCells.Clear();
         _previewEnglishCells.Clear();
@@ -132,6 +240,7 @@ public class ChinesePinyinPopup : MonoBehaviour
                         // Apply Chinese font for non-ASCII characters (Chinese punctuation, fullwidth)
                         if (chineseFontAsset != null && HasNonAscii(text) && cell.Label != null)
                             cell.Label.font = chineseFontAsset;
+                        StylePreviewCell(go, false);
                         _previewEnglishCells.Add(cell);
                     }
                 }
@@ -151,6 +260,7 @@ public class ChinesePinyinPopup : MonoBehaviour
                     if (cell != null)
                     {
                         cell.Init(c.ToString(), pinyin, true);
+                        StylePreviewCell(go, true);
                         _previewChineseCells.Add(cell);
                     }
                 }
@@ -184,19 +294,14 @@ public class ChinesePinyinPopup : MonoBehaviour
         foreach (var ec in _previewEnglishCells)
         {
             if (ec == null || ec.Label == null) continue;
-            ec.Label.enableAutoSizing   = false;
-            ec.Label.enableWordWrapping = false;   // never wrap — English cells must be one line
             ec.Label.fontSize = size;
-            ec.Label.ForceMeshUpdate();
             float w = ec.Label.GetPreferredValues(ec.Label.text, float.MaxValue, 200f).x;
+            Fit(ec.Label, 11, size);
 
             // LayoutElement.preferredWidth is respected by HorizontalLayoutGroup;
             // sizeDelta alone gets overridden when childControlWidth is true.
             var le = ec.GetComponent<LayoutElement>() ?? ec.gameObject.AddComponent<LayoutElement>();
-            le.preferredWidth = w + 4f;
-
-            var rt = ec.GetComponent<RectTransform>();
-            if (rt != null) rt.sizeDelta = new Vector2(w + 4f, rt.sizeDelta.y);
+            le.preferredWidth = w + 12f;
         }
 
         // Force the container to reflow so new widths take effect immediately
