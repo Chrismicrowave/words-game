@@ -4,7 +4,7 @@ Use Unity 6000.3.11f1 with WebGL Support on this branch. The desktop release kee
 
 1. Build with the WebGL target and execute FellowshipBuild.Build in batch mode. Use a project closed in the Editor. Write logs under the task folder in AI_Temp.
 2. Run `python Tools/package_fellowship.py --zip Builds/StickyWords-Review.zip`. Serve Builds/Fellowship over HTTP for local testing. The ZIP contains index.html at its root. The loader supports static hosting without server compression headers.
-3. For a portable Windows preview with Python 3 installed, copy the contents of Tools/ReviewLauncher into a dedicated folder and place the content of Builds/Fellowship in its Game subfolder. Play.cmd serves Game at http://127.0.0.1:8732/. Package.cmd validates the editable lists and creates Sticky Words Fellowship Web.zip one folder above the launcher. It never uploads files.
+3. For a portable Windows preview with Python 3 installed, copy the contents of Tools/ReviewLauncher into a dedicated folder and place the content of Builds/Fellowship in its Game subfolder. Play.cmd serves Game at http://127.0.0.1:8733/. Package.cmd validates the editable lists and creates Sticky Words Fellowship Web.zip one folder above the launcher. It never uploads files.
 4. On itch.io choose HTML and enable browser play. Use a 16:9 frame, ideally 1280 × 720, with fullscreen available. Test the actual embed with a physical keyboard before submitting.
 
 ## Content
