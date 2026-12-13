@@ -23,6 +23,10 @@ public class LevelCompletePanelController : MonoBehaviour
     private string displayedNextChallengeLoadError;
     private TextMeshProUGUI levelStatus;
     private TextMeshProUGUI resultDetails;
+#if UNITY_WEBGL && !UNITY_EDITOR
+    private TMP_Text reviewNextLabel;
+    private bool reviewLastChallenge;
+#endif
 
     private void Awake()
     {
@@ -84,6 +88,9 @@ public class LevelCompletePanelController : MonoBehaviour
             Label(next, "Label", "Next level  [Enter]", 0, 0, 582, 86, 28, Ink);
         }
         Key(nextButton, true, fontSize: 30);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        reviewNextLabel = nextButton.GetComponentInChildren<TMP_Text>();
+#endif
         nextButton.onClick.AddListener(HandleEnter);
     }
 
@@ -122,6 +129,12 @@ public class LevelCompletePanelController : MonoBehaviour
         gameObject.SetActive(true);
         displayedNextChallengeLoadError = null;
         if (resultDetails != null) resultDetails.text = "";
+#if UNITY_WEBGL && !UNITY_EDITOR
+        reviewLastChallenge = challengeIndex + 1 >= LevelWordListProvider
+            .ScanDirectory(LevelWordListProvider.GetChallengeDirectory()).Count;
+        if (reviewNextLabel != null) reviewNextLabel.text = reviewLastChallenge
+            ? "Play again  [Enter]" : "Next level  [Enter]";
+#endif
         if (levelStatus != null) levelStatus.text = $"LEVEL {challengeIndex + 1:D2}    /    CLEARED";
         if (levelResultTMP != null)
             levelResultTMP.text = levelStatus == null ? $"Level {challengeIndex + 1:D2} - {levelName}\ncleared!" : levelName;
@@ -155,6 +168,17 @@ public class LevelCompletePanelController : MonoBehaviour
         if ((coordinator != null && coordinator.IsHubVisible)
             || (input != null && !input.CanRunOwnedModalConfirmation(this)))
             return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (reviewLastChallenge)
+        {
+            var manager = Services.Get<PhaseManager>();
+            if (manager != null && manager.ActiveProvider != null && manager.LoadWordList(manager.ActiveProvider))
+                CloseResultPanel();
+            else
+                ReturnToChallenges();
+            return;
+        }
+#endif
         LoadNextChallenge();
     }
 

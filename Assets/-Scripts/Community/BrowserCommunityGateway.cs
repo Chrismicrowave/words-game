@@ -22,6 +22,7 @@ namespace Words.Community
             public string Description;
             public string Hash;
             public byte[] Payload;
+            public WordListLibraryContent Preview;
             public LanguageMode Language;
             public int WordCount;
             public bool IsOwned;
@@ -97,6 +98,7 @@ namespace Words.Community
             item.Description = description;
             item.Payload = payload;
             item.Hash = decoded.ContentHash;
+            item.Preview = decoded.Content;
             item.Language = decoded.Content.LanguageMode;
             switch (item.Language)
             {
@@ -119,7 +121,7 @@ namespace Words.Community
         private static CommunityDetails Details(Item item) => new CommunityDetails(item.Key,
             item.Title, Author(item), item.Description, item.Language, item.WordCount,
             item.IsLiked ? 1 : 0, item.IsLiked, false, Status(item), null,
-            item.IsOwned ? LocalAccountId : 0, item.Hash);
+            item.IsOwned ? LocalAccountId : 0, item.Hash) { PreviewContent = item.Preview };
 
         public Task<CommunityResult<CommunityPage>> QueryAsync(CommunityQuery query, CancellationToken token)
         {

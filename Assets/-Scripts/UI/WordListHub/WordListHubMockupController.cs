@@ -2135,7 +2135,13 @@ namespace Words.UiMockups.WordListHub
                                 : result.Message)
                             : result.Message;
                     return new MockupActionResult(result != null && result.Succeeded, message);
-                }, "Workshop publication updated.", _ => RefreshLibraryPage());
+                },
+#if UNITY_WEBGL
+                "Published locally. Only you can see this list.",
+#else
+                "Workshop publication updated.",
+#endif
+                _ => RefreshLibraryPage());
                 return;
             }
 
@@ -2375,7 +2381,11 @@ namespace Words.UiMockups.WordListHub
 
                 ObserveCommunityAction(
                     token => communityAsync.DeletePublishedItemAsync(remoteItemId, token),
+#if UNITY_WEBGL
+                    "Withdrawn. Your custom list is still available.",
+#else
                     "Workshop item permanently deleted.",
+#endif
                     succeeded =>
                     {
                         if (succeeded && string.Equals(selectedWorkshopManagementItemId,
@@ -3356,7 +3366,7 @@ namespace Words.UiMockups.WordListHub
             SetText(binding.favoriteMark, item.IsFavorite ? "♥" : "♡");
             SetText(binding.bestTime, BestTimeLabel(item));
             SetText(binding.title, item.Title);
-            SetText(binding.metadata, LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + " words");
+            SetText(binding.metadata, LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + (item.WordCount == 1 ? " word" : " words"));
             SetText(binding.recordStars, PersonalStarsLabel(item));
             string badge = ListBadge(item);
             SetText(binding.badge, badge.ToUpperInvariant());
@@ -3383,7 +3393,7 @@ namespace Words.UiMockups.WordListHub
             SetText(view.favoriteMark, item.IsFavorite ? "♥" : "♡");
             SetText(view.bestTime, BestTimeLabel(item));
             SetText(view.title, item.Title);
-            SetText(view.metadata, LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + " words");
+            SetText(view.metadata, LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + (item.WordCount == 1 ? " word" : " words"));
             SetText(view.recordStars, PersonalStarsLabel(item));
             string badge = ListBadge(item);
             SetText(view.badge, badge.ToUpperInvariant());
@@ -4589,7 +4599,7 @@ namespace Words.UiMockups.WordListHub
         private void UpdateDiscoveryRow(WordListHubSceneBindings.DiscoveryRowBinding row, MockupDiscoveryItem item)
         {
             SetText(row.title, item.Title);
-            SetText(row.metadata, LanguageLabel(item.Language) + "  ·  " + item.WordCount + " words");
+            SetText(row.metadata, LanguageLabel(item.Language) + "  ·  " + item.WordCount + (item.WordCount == 1 ? " word" : " words"));
             MockupWordList downloaded = backend.FindCommunityDownload(item.RemoteItemId);
             SetText(row.recordStars, PersonalStarsLabel(downloaded));
             SetText(row.bestTime, BestTimeLabel(downloaded));
@@ -4608,7 +4618,7 @@ namespace Words.UiMockups.WordListHub
             if (view == null)
                 return;
             SetText(view.title, item.Title);
-            SetText(view.metadata, LanguageLabel(item.Language) + "  ·  " + item.WordCount + " words");
+            SetText(view.metadata, LanguageLabel(item.Language) + "  ·  " + item.WordCount + (item.WordCount == 1 ? " word" : " words"));
             MockupWordList downloaded = backend.FindCommunityDownload(item.RemoteItemId);
             SetText(view.recordStars, PersonalStarsLabel(downloaded));
             SetText(view.bestTime, BestTimeLabel(downloaded));
@@ -4686,7 +4696,7 @@ namespace Words.UiMockups.WordListHub
             contentLabel = "OFFLINE MOCKUP";
 #endif
             SetText(community.detailMetadata, contentLabel + "  ·  " + LanguageLabel(item.Language)
-                + "  ·  " + item.WordCount + " words");
+                + "  ·  " + item.WordCount + (item.WordCount == 1 ? " word" : " words"));
             List<string> previewWords = item.Words == null
                 ? new List<string>() : item.Words.Take(8).ToList();
             SetText(community.detailSummary, previewWords.Count == 0
@@ -4938,7 +4948,7 @@ namespace Words.UiMockups.WordListHub
             SetText(binding.detailTitle, selected.Title);
             SetText(binding.detailMetadata,
                 (selected.IsChallengeUnlocked ? "UNLOCKED" : "LOCKED") + "  ·  "
-                + LanguageLabel(selected.DetectedLanguage) + "  ·  " + selected.WordCount + " words");
+                + LanguageLabel(selected.DetectedLanguage) + "  ·  " + selected.WordCount + (selected.WordCount == 1 ? " word" : " words"));
             SetText(binding.detailRecords, selected.HasCompletedChallenge
                 ? PersonalStarsLabel(selected) + "  ·  Best " + BestTimeLabel(selected)
                 : string.Empty);
@@ -5064,7 +5074,7 @@ namespace Words.UiMockups.WordListHub
             SetText(view.bestTime, hasCompleted ? BestTimeLabel(item) : string.Empty);
             SetText(view.title, canRevealDetails ? item.Title : "Level " + Math.Max(1, challengeNumber));
             string metadata = canRevealDetails
-                ? LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + " words"
+                ? LanguageLabel(item.DetectedLanguage) + "  ·  " + item.WordCount + (item.WordCount == 1 ? " word" : " words")
                 : string.Empty;
             SetText(view.metadata, metadata);
             SetText(view.recordStars, hasCompleted ? PersonalStarsLabel(item) : string.Empty);

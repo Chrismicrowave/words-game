@@ -256,6 +256,10 @@ namespace Words.Community
 
     public class CommunitySummary
     {
+#if UNITY_WEBGL
+        // Only local previews have the full, already validated payload before download.
+        public WordListLibraryContent PreviewContent { get; internal set; }
+#endif
         public CommunityItemKey Key { get; }
         public string Title { get; }
         public string Author { get; }

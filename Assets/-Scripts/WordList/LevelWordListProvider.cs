@@ -482,7 +482,7 @@ public class LevelWordListProvider : IWordListProvider
         if (Directory.Exists(dir) && Directory.GetFiles(dir, "*.txt").Length > 0) return;
 #if UNITY_WEBGL && !UNITY_EDITOR
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "custom-list-01.txt"), "// u:" + Guid.NewGuid().ToString("N") + "\nhello world", Utf8NoBom);
+        File.WriteAllText(Path.Combine(dir, "Hello World.txt"), "// u:" + Guid.NewGuid().ToString("N") + "\nhello\nworld", Utf8NoBom);
 #else
         string srcPath = Path.Combine(Application.streamingAssetsPath, "DefaultCustom", "custom-list-01.txt");
         if (!File.Exists(srcPath)) return;

@@ -364,7 +364,11 @@ namespace Words.Community
                 if (TryGetHiddenLocally(item.Key, out bool hidden, out _) && hidden) continue;
                 items.Add(new CommunitySummary(item.Key, item.Title, item.Author, item.Description,
                     item.Language, item.WordCount, item.LikeCount, item.IsLiked,
-                    cachedKeys.Contains(item.Key), item.RemoteStatus));
+                    cachedKeys.Contains(item.Key), item.RemoteStatus)
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    { PreviewContent = item.PreviewContent }
+#endif
+                );
             }
             return new CommunityPage(items, page.ContinuationToken, page.HasMore);
         }
@@ -375,7 +379,11 @@ namespace Words.Community
             return new CommunityDetails(details.Key, details.Title, details.Author, details.Description,
                 details.Language, details.WordCount, details.LikeCount, details.IsLiked,
                 downloaded, details.RemoteStatus, details.CommunityPageUri,
-                details.OwnerAccountId, details.ContentHash);
+                details.OwnerAccountId, details.ContentHash)
+#if UNITY_WEBGL && !UNITY_EDITOR
+                { PreviewContent = details.PreviewContent }
+#endif
+            ;
         }
 
         private CommunityAccountScope CurrentScope()

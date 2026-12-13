@@ -726,7 +726,13 @@ public sealed class WordListHubCommunityFacade : IWordListHubCommunityAsync, IDi
             || service.TryGetCachedEntry(item.Key, out _);
         return MockupWordListProjection.CreateDiscoveryItem(
             item.Key.RemoteItemId.ToString(), item.Title, item.Description,
-            ToMockupLanguage(item.Language), Array.Empty<string>(), item.Author,
+            ToMockupLanguage(item.Language),
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WordListHubProductionBackend.ToEditorLines(item.PreviewContent),
+#else
+            Array.Empty<string>(),
+#endif
+            item.Author,
             item.RemoteStatus == CommunityRemoteStatus.Available
                 ? MockupDiscoveryStatus.New : MockupDiscoveryStatus.Updated,
             item.WordCount, item.LikeCount, item.IsLiked, downloaded);

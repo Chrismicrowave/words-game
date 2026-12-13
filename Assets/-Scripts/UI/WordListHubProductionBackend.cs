@@ -1069,7 +1069,7 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
             out detectedMode, out _, out error);
     }
 
-    private static List<string> ToEditorLines(WordListLibraryContent content)
+    internal static List<string> ToEditorLines(WordListLibraryContent content)
     {
         if (content == null) return new List<string>();
         if (content.LanguageMode == LanguageMode.English)
