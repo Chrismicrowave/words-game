@@ -460,6 +460,9 @@ public class LevelWordListProvider : IWordListProvider
 #if UNITY_WEBGL && !UNITY_EDITOR
     // StreamingAssets are URLs in the browser. Keep the real file-based provider and
     // give it only the curated selection, independent of the browser locale.
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    public static extern string FellowshipRead(int slot);
+
     private static string reviewDirectory;
     public static string GetChallengeDirectory()
     {
@@ -467,7 +470,10 @@ public class LevelWordListProvider : IWordListProvider
         string dir = Path.Combine(Application.temporaryCachePath, "ReviewLevels");
         Directory.CreateDirectory(dir);
         foreach (var level in Resources.LoadAll<TextAsset>("ReviewLevels"))
-            File.WriteAllText(Path.Combine(dir, level.name + ".txt"), level.text, Utf8NoBom);
+        {
+            var source = FellowshipRead(level.name == "challenge_01" ? 0 : 1);
+            File.WriteAllText(Path.Combine(dir, level.name + ".txt"), source ?? level.text, Utf8NoBom);
+        }
         reviewDirectory = dir;
         return dir;
     }

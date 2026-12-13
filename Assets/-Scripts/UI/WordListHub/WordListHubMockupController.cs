@@ -814,9 +814,6 @@ namespace Words.UiMockups.WordListHub
             BindButton(sceneBindings.navLibrary, () => ChangePage(Page.Library));
             BindButton(sceneBindings.navCommunity, () => ChangePage(Page.Community));
             BindButton(sceneBindings.navAchievements, () => ChangePage(Page.Achievements));
-#if UNITY_WEBGL && !UNITY_EDITOR
-            SetButtonActive(sceneBindings.navAchievements, false);
-#endif
             BindButton(sceneBindings.closeHub, RequestCloseHub);
             if (productionMode)
             {

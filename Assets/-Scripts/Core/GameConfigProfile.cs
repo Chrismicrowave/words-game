@@ -67,7 +67,6 @@ public sealed class GameConfigProfile : ScriptableObject
         communityEnabled = allowChineseAndMixed = true;
         customUnlockLevels = communityUnlockLevels = 1;
         maxCustomLists = maxChallengeLevels = maxWordsPerList = 0;
-        defaults.crt = false;
         defaults.showPinyin = true;
         defaults.uiLanguage = "en";
     }

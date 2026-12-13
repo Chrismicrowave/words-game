@@ -134,7 +134,11 @@ public class GameCoordinator : MonoBehaviour
             && protectUnverifiedAchievementProfileAfterDeletion;
         protectUnverifiedAchievementProfileAfterDeletion = false;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+#else
         Cursor.SetCursor(customCursor, cursorHotspot, CursorMode.Auto);
+#endif
 
         wordEngine = new WordEngine();
         leaderboardService = new NullLeaderboardService();

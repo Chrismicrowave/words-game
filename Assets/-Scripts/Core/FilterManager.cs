@@ -6,9 +6,6 @@ using UnityEngine;
 public class FilterManager : SingletonBehaviour<FilterManager>
 {
     [SerializeField] private List<Behaviour> filterBehaviours = new List<Behaviour>();
-#if UNITY_WEBGL && !UNITY_EDITOR
-    private void Start() => SetFilter(0, false);
-#endif
 
     public void SetFilter(int slot, bool active)
     {

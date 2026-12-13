@@ -131,11 +131,7 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
     public void Load()
     {
         ApplyAudio();
-#if UNITY_WEBGL && !UNITY_EDITOR
-        PlayerPrefs.SetInt(KeyCRTFilter, 0);
-#else
         ApplyDisplay();
-#endif
         ApplyCRT();
     }
 
@@ -197,12 +193,17 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
 
     private void ApplyDisplay()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // The size of the iframe is controlled by the host.
+        return;
+#else
         QualitySettings.vSyncCount = 0;
         int resIdx = Mathf.Clamp(ResolutionIndex, 0, Resolutions.Length - 1);
         var (w, h) = Resolutions[resIdx];
 
         FullScreenMode mode = Fullscreen ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
         Screen.SetResolution(w, h, mode);
+#endif
 
     }
     

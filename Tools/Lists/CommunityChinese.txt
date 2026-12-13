@@ -1,0 +1,5 @@
+Animals in Chinese
+# A short list of animals. Type the pinyin shown in the puzzle.
+熊猫 xiong mao
+企鹅 qi e
+海豚 hai tun

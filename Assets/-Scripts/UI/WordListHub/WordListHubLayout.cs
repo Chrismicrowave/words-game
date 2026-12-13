@@ -200,13 +200,8 @@ namespace Words.UiMockups.WordListHub
             Tab(s.navChallenges, 0, page == Page.Challenges);
             Tab(s.navLibrary, 1, page == Page.Library);
             Tab(s.navCommunity, 2, page == Page.Community);
-#if UNITY_WEBGL && !UNITY_EDITOR
-            const float tabWidth = 482;
-            SetButtonActive(s.navAchievements, false);
-#else
             const float tabWidth = 361;
             Tab(s.navAchievements, 3, page == Page.Achievements);
-#endif
 
             void Tab(WordListHubSceneBindings.ButtonBinding binding, int i, bool selected)
             {

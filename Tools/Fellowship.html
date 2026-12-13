@@ -24,14 +24,46 @@ progress::-webkit-progress-bar{background:#dedbd0}progress::-webkit-progress-val
 <script>
 const canvas=document.querySelector('#game'),loading=document.querySelector('#loading'),bar=document.querySelector('#bar'),label=document.querySelector('#status');
 canvas.addEventListener('pointerdown',()=>canvas.focus());
-createUnityInstance(canvas,{
+const files=['English','Chinese','CommunityEnglish','CommunityChinese'];
+async function readList(file,index) {
+  const path='Lists/'+file+'.txt';
+  const res=await fetch(path,{cache:'no-store'});
+  if (!res.ok) throw new Error('Cannot load '+path);
+  const lines=(await res.text()).split(/\r?\n/).map(t=>t.trim());
+  let name='',description='';
+  const words=[], chineseWords=[];
+  for(const [i,line] of lines.entries()){
+    if(!line) continue;
+    if(line.startsWith('#')){description=line.slice(1).trim();continue;}
+    if(!name){name=line;continue;}
+    const invalid=()=>{throw new Error('Check '+path+', line '+(i+1)+'. '+(index%2?'Use one syllable per character, e.g. 你好 ni hao.':'Use one English word per line.'));};
+    if(index%2){
+      const [display,...syllables]=line.toLowerCase().split(/\s+/);
+      if(!/^[\u3400-\u9fff]+$/.test(display)||display.length!==syllables.length||syllables.some(t=>!/^[a-z]+$/.test(t))) invalid();
+      const entries=Array.from(display,(character,k)=>({character,pinyin:syllables[k]}));
+      chineseWords.push({display,entries});
+      words.push(display);
+    }else{
+      if(!/^[a-z]+$/i.test(line)) invalid();
+      words.push(line.toLowerCase());
+    }
+  }
+  if(!name||!words.length) throw new Error('Add a title and at least one word in '+path+'.');
+  if(index===1) return JSON.stringify({name,mixedWords:chineseWords.map(({entries})=>({segments:[{type:'chinese',entries}]}))});
+  return JSON.stringify(index===0?{name,words}:{name,description,words,chineseWords});
+}
+Promise.all(files.map(readList)).then(lists=>{
+  window.stickyReviewLists=lists;
+  return createUnityInstance(canvas,{
+
   dataUrl:'Build/Review.data.unityweb',frameworkUrl:'Build/Review.framework.js.unityweb',codeUrl:'Build/Review.wasm.unityweb',
   streamingAssetsUrl:'StreamingAssets',companyName:'Unihood Studio',productName:'Sticky Words', productVersion:'Review 1',
   autoSyncPersistentDataPath:true,devicePixelRatio:Math.min(devicePixelRatio,1.5)
-},n=>{bar.value=n;label.textContent=n>=.9?'Starting…':'Loading '+Math.round(n*100)+'%'}).then(()=>{
+},n=>{bar.value=n;label.textContent=n>=.9?'Starting…':'Loading '+Math.round(n*100)+'%'})
+}).then(()=>{
   loading.hidden=true;canvas.focus();
 }).catch(error=>{
-  console.error(error);label.textContent='Could not start the game. Please reload in a desktop browser with WebGL 2 enabled.';bar.hidden=true;
+  console.error(error);label.textContent=String(error.message).includes('Lists/')?error.message:'Could not start the game. Please reload in a desktop browser with WebGL 2 enabled.';bar.hidden=true;
 });
 </script>
 </body>

@@ -16,9 +16,14 @@ for f in files:
     shutil.copyfile(f,target)
 index=dst/'index.html'
 shutil.copyfile(Path(__file__).with_name('Fellowship.html'),index)
+lists=dst/'Lists'
+lists.mkdir(exist_ok=True)
+for f in Path(__file__).with_name('Lists').glob('*.txt'):
+    if not (lists/f.name).exists(): shutil.copyfile(f,lists/f.name)
 if opts.zip:
     with zipfile.ZipFile(opts.zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=3) as z:
         z.write(index,'index.html')
+        for f in Path(__file__).with_name('Lists').glob('*.txt'): z.write(lists/f.name,'Lists/'+f.name)
         for f in files: z.write(f,f.relative_to(src).as_posix())
     with zipfile.ZipFile(opts.zip) as z: assert z.testzip() is None
     print(opts.zip,opts.zip.stat().st_size)

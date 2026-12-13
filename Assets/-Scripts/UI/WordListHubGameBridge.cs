@@ -82,11 +82,6 @@ public sealed class WordListHubGameBridge : MonoBehaviour
         hubController.SetButtonClickAudioSource(menuClickAudioSource);
         hubController.InitializeProductionBackend(backend);
 #if UNITY_WEBGL && !UNITY_EDITOR
-        foreach (var crt in FindObjectsByType<BrewedInk.CRT.CRTCameraBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-        {
-            crt.effectActive = false;
-            crt.enabled = false;
-        }
         foreach (var label in hubController.GetComponentsInChildren<TMPro.TMP_Text>(true))
             if (label.name == "Arrow" && label.text == "▾") label.text = "▼";
 #endif
@@ -109,9 +104,32 @@ public sealed class WordListHubGameBridge : MonoBehaviour
                     break;
                 case "InfoBtn":
                 case "TimerBtn":
+                case "SettingsBtn":
+                case "WordsBtn":
                     break;
-                default:
-                    button.gameObject.SetActive(false);
+                case "CloseBtn":
+                    // Leave already hidden development shortcuts hidden.
+                    if (!button.gameObject.activeSelf) break;
+                    button.interactable = false;
+                    var caption = button.GetComponentInChildren<TMPro.TMP_Text>(true);
+                    if (caption != null)
+                    {
+                        caption.gameObject.SetActive(false);
+                        var badge = new GameObject("PC only", typeof(RectTransform),
+                            typeof(UnityEngine.UI.LayoutElement), typeof(TMPro.TextMeshProUGUI));
+                        badge.transform.SetParent(button.transform, false);
+                        badge.GetComponent<LayoutElement>().ignoreLayout = true;
+                        var text = badge.GetComponent<TMPro.TextMeshProUGUI>();
+                        text.font = caption.font;
+                        text.fontSize = 15;
+                        text.text = "PC only";
+                        text.color = new Color32(83, 81, 79, 255);
+                        text.raycastTarget = false;
+                        text.alignment = TMPro.TextAlignmentOptions.Center;
+                        text.rectTransform.anchorMin = text.rectTransform.anchorMax = new Vector2(.5f,0);
+                        text.rectTransform.sizeDelta = new Vector2(88, 24);
+                        text.rectTransform.anchoredPosition = new Vector2(0, -14);
+                    }
                     break;
             }
         }

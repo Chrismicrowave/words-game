@@ -262,6 +262,14 @@ public partial class SettingsPanelController
             }
             StyleDropdown(language, null);
             StyleDropdown(resolution, CurrentResolution);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // Keep the desktop controls visible, but do not let them resize an embedded player.
+            resolution.gameObject.SetActive(false);
+            page.Find("FullscreenRow").GetComponentInChildren<Toggle>(true)?.gameObject.SetActive(false);
+            foreach (var row in new[] {resolutionRow, page.Find("FullscreenRow")})
+                Bilingual(row, "BrowserDisplay", "PC only", "仅限 PC 版", 906, 0, 330, 77, 26, false,
+                    p => p.Secondary).alignment = TextAlignmentOptions.Right;
+#endif
         }
 
         private static int CurrentResolution()

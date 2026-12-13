@@ -45,8 +45,31 @@ namespace Words.Community
                 CommunityServiceRegistry.ResolvePublicationRequest);
         }
 
+        [Serializable]
+        private class Sample
+        {
+            public string name, description;
+            public List<string> words;
+            public List<ChineseWordEntry> chineseWords;
+        }
+
         private BrowserCommunityGateway()
         {
+#if !UNITY_EDITOR
+            for (int i = 0; i < 2; i++)
+            {
+                var json = LevelWordListProvider.FellowshipRead(i + 2);
+                if (string.IsNullOrEmpty(json)) break;
+                var sample = JsonUtility.FromJson<Sample>(json);
+                AddSample((ulong)i + 1, sample.name, sample.description, new WordListLibraryContent
+                {
+                    LanguageMode = i == 0 ? LanguageMode.English : LanguageMode.Chinese,
+                    Words = sample.words,
+                    ChineseWords = sample.chineseWords ?? new List<ChineseWordEntry>()
+                });
+            }
+            if (items.Count > 0) return;
+#endif
             AddSample(1, "Keep Holding", "A message your fingers may disagree with.",
                 new WordListLibraryContent
                 {
