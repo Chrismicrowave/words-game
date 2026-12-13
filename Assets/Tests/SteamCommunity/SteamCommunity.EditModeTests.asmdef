@@ -20,6 +20,7 @@
     ],
     "autoReferenced": false,
     "defineConstraints": [
+        "!UNITY_WEBGL",
         "UNITY_INCLUDE_TESTS",
         "STEAM_COMMUNITY_GATEWAY_TESTS"
     ],

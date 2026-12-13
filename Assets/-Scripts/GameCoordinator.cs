@@ -197,7 +197,14 @@ public class GameCoordinator : MonoBehaviour
         }
 
         // Restore last played list — challenge or custom
+#if UNITY_WEBGL && !UNITY_EDITOR
+        LevelWordListProvider.SeedCustomDirectoryIfEmpty();
+#endif
+#if UNITY_WEBGL && !UNITY_EDITOR
+        string savedPath = "";
+#else
         string savedPath = freshHubAfterPlayerDataDeletion ? "" : PlayerPrefs.GetString("LevelPanel_LastPath", "");
+#endif
         IWordListProvider target = null;
         LevelMode restoreMode = LevelMode.Challenge;
 
@@ -607,6 +614,9 @@ public class GameCoordinator : MonoBehaviour
             }
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        GameConfigProfile.UnlockReview();
+#endif
         Services.Get<GameStateManager>().TransitionTo(GameState.PhaseComplete);
         if (!Services.Get<PhaseManager>().HasMorePhases)
         {
@@ -808,6 +818,9 @@ public class GameCoordinator : MonoBehaviour
 
     private static string GetPreferredChallengeTrackPrefix(bool allowChineseAndMixed)
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return ChallengeTrackResolver.EnglishTrackPrefix;
+#else
         try
         {
             var locale = UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocale;
@@ -819,6 +832,7 @@ public class GameCoordinator : MonoBehaviour
         {
             return ChallengeTrackResolver.EnglishTrackPrefix;
         }
+#endif
     }
 
     private bool CanOpenCustomLists(PhaseManager phaseManager)

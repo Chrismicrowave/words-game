@@ -81,6 +81,41 @@ public sealed class WordListHubGameBridge : MonoBehaviour
         // initializes on the first user request, without creating preview fixtures.
         hubController.SetButtonClickAudioSource(menuClickAudioSource);
         hubController.InitializeProductionBackend(backend);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        foreach (var crt in FindObjectsByType<BrewedInk.CRT.CRTCameraBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            crt.effectActive = false;
+            crt.enabled = false;
+        }
+        foreach (var label in hubController.GetComponentsInChildren<TMPro.TMP_Text>(true))
+            if (label.name == "Arrow" && label.text == "▾") label.text = "▼";
+#endif
+#if UNITY_WEBGL && !UNITY_EDITOR
+        foreach (var button in FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            Transform parent = button.transform.parent;
+            if (button.name == "ChallengesDailyButton")
+                button.gameObject.SetActive(false);
+            if (parent == null || parent.name != "HUD-Btns") continue;
+            switch (button.name)
+            {
+                case "LevelBtn":
+                    button.interactable = GameConfigProfile.ReviewUnlocked;
+                    if (!button.interactable)
+                        Services.Get<GameStateManager>().OnPhaseCompleted += () =>
+                        {
+                            if (button != null) button.interactable = true;
+                        };
+                    break;
+                case "InfoBtn":
+                case "TimerBtn":
+                    break;
+                default:
+                    button.gameObject.SetActive(false);
+                    break;
+            }
+        }
+#endif
     }
 
     private void OnDestroy()
@@ -224,6 +259,9 @@ public sealed class WordListHubGameBridge : MonoBehaviour
 
     public void ShowChallenges()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (!GameConfigProfile.ReviewUnlocked) return;
+#endif
         if (hubController == null) return;
         hubController.ShowHub(WordListHubPage.Challenges);
     }

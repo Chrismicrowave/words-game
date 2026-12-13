@@ -121,6 +121,9 @@ namespace Words.UiMockups.WordListHub
         private string selectedListId;
         private string selectedWorkshopManagementItemId;
         private string pendingDeleteWorkshopItemId;
+#if UNITY_WEBGL
+        private string pendingOfflinePublicationListId;
+#endif
         private List<WorkshopManagementRow> workshopManagementItems = new List<WorkshopManagementRow>();
         private string selectedChallengeId;
         private string selectedDiscoveryId;
@@ -796,6 +799,9 @@ namespace Words.UiMockups.WordListHub
             BindButton(sceneBindings.navLibrary, () => ChangePage(Page.Library));
             BindButton(sceneBindings.navCommunity, () => ChangePage(Page.Community));
             BindButton(sceneBindings.navAchievements, () => ChangePage(Page.Achievements));
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SetButtonActive(sceneBindings.navAchievements, false);
+#endif
             BindButton(sceneBindings.closeHub, RequestCloseHub);
             if (productionMode)
             {
@@ -992,6 +998,9 @@ namespace Words.UiMockups.WordListHub
             MockupHubPageAccess libraryAccess = backend.GetPageAccess(WordListHubPage.Library);
             MockupHubPageAccess communityAccess = backend.GetPageAccess(WordListHubPage.Community);
             bool showLockLabels = productionMode;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            communityNavigationBaseLabel = "Community\n<size=65%>Offline mockup</size>";
+#endif
             SetButtonLabel(sceneBindings.navLibrary,
                 showLockLabels && !libraryAccess.IsAvailable
                     ? libraryNavigationBaseLabel + "\n<size=70%>UNAVAILABLE</size>"
@@ -1988,6 +1997,16 @@ namespace Words.UiMockups.WordListHub
             RefreshLibraryPage();
         }
 
+#if UNITY_WEBGL
+        private void ConfirmOfflinePublication(string listId)
+        {
+            ShowConfirmation("Publish to the offline mockup?",
+                "Only you can see this list during this session. Nothing is uploaded.",
+                "Publish locally", "Cancel", sceneBindings.modal.deleteList);
+            pendingOfflinePublicationListId = listId;
+        }
+#endif
+
         private void TogglePublication(string mockId)
         {
             if (productionMode
@@ -2269,10 +2288,16 @@ namespace Words.UiMockups.WordListHub
                     + normalizedId + ". This action cannot be undone. Local lists and personal records are unchanged."
                 : "This permanently deletes Workshop item ID " + normalizedId
                     + " from Steam. This action cannot be undone. Local lists and personal records are unchanged.";
+#if UNITY_WEBGL
+            ShowConfirmation("Withdraw from the offline mockup?",
+                "The shared item will be removed. Your custom list stays in your library.",
+                "Withdraw", "Cancel", sceneBindings.modal.deleteList);
+#else
             ShowConfirmation("Permanently delete Workshop item?", confirmationMessage,
                 string.Equals(pendingId, normalizedId, StringComparison.Ordinal)
                     ? "Retry permanent delete" : "Permanently delete",
                 "Cancel", sceneBindings.modal.deleteList);
+#endif
         }
 
         private void CancelDeleteList()
@@ -2286,6 +2311,15 @@ namespace Words.UiMockups.WordListHub
 
         private void ConfirmDeleteList()
         {
+#if UNITY_WEBGL
+            if (!string.IsNullOrEmpty(pendingOfflinePublicationListId))
+            {
+                string listId = pendingOfflinePublicationListId;
+                CloseDialog();
+                TogglePublication(listId);
+                return;
+            }
+#endif
             if (!string.IsNullOrEmpty(pendingDeleteWorkshopItemId))
             {
                 string remoteItemId = pendingDeleteWorkshopItemId;
@@ -2616,6 +2650,9 @@ namespace Words.UiMockups.WordListHub
 
         private static string ChallengeRewardBannerLabel(string unlockRewardLabel)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return string.Empty;
+#else
             if (string.IsNullOrWhiteSpace(unlockRewardLabel))
                 return string.Empty;
 
@@ -2629,6 +2666,7 @@ namespace Words.UiMockups.WordListHub
             if (unlocksCommunity)
                 return "Unlock Community";
             return unlockRewardLabel;
+#endif
         }
 
         private TMP_Text EnsureChallengeRewardBanner(WordListHubLibraryRowView view)
@@ -3443,7 +3481,11 @@ namespace Words.UiMockups.WordListHub
             // SetText(library.recordStars, new string('★', earnedStars) + new string('☆', 5 - earnedStars));
             // SetText(library.recordTime, item.BestTimeSeconds.HasValue
             //     ? item.BestTimeSeconds.Value.ToString("0.0") + " s" : "No run yet");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SetText(library.detailWordsLabel, string.Empty);
+#else
             SetText(library.detailWordsLabel, "WORDS  " + item.WordCount);
+#endif
             SetText(library.detailWords, item.Words == null || item.Words.Count == 0
                 ? "No words in this list." : string.Join("\n", item.Words.Select(MockupWordContent.FormatForDetail)));
             if (libraryRubyWordsView != null)
@@ -3530,10 +3572,18 @@ namespace Words.UiMockups.WordListHub
                 : useDeleteAction
                     ? deletionPendingForActive ? "Retry permanent delete" : "Permanently delete Workshop item"
                     : productionMode && needsStatusRefresh ? "Refresh status" : "Publish";
+#if UNITY_WEBGL
+            SetLibraryAction(library.publish, useDeleteAction ? "Withdraw" : "Publish locally",
+                showPrimaryWorkshopAction,
+                useDeleteAction
+                    ? (UnityAction)(() => RequestDeleteWorkshopItem(activeRemoteItemId, item.Id))
+                    : canRefreshOrPublish ? (UnityAction)(() => ConfirmOfflinePublication(item.Id)) : null);
+#else
             SetLibraryAction(library.publish, primaryWorkshopActionLabel, showPrimaryWorkshopAction,
                 useDeleteAction
                     ? (UnityAction)(() => RequestDeleteWorkshopItem(activeRemoteItemId, item.Id))
                     : canRefreshOrPublish ? (UnityAction)(() => TogglePublication(item.Id)) : null);
+#endif
             if (library.publish != null && library.publish.button != null)
                 library.publish.button.interactable = showPrimaryWorkshopAction;
             bool canOpenAgreementPage = communityUnlockedForActions && productionMode
@@ -3599,7 +3649,7 @@ namespace Words.UiMockups.WordListHub
         private void ScheduleLibraryScrollRestore(float savedScrollY, bool moveToTop, string revealListId)
         {
             StopLibraryScrollRoutine();
-            if (!Application.isPlaying)
+            if (!Application.isPlaying || !isActiveAndEnabled)
             {
                 RestoreLibraryScroll(savedScrollY, moveToTop, revealListId);
                 return;
@@ -4542,7 +4592,7 @@ namespace Words.UiMockups.WordListHub
                     communityRubyWordsView.SetWords(Array.Empty<string>());
                 SetText(community.detailDescription, string.Empty);
                 SetText(community.detailMetadata, string.Empty);
-                SetText(community.detailTrustNote, string.Empty);
+                SetText(community.detailTrustNote, CommunityTrustNote());
                 SetCommunityAction(community.like, string.Empty, false, null);
                 SetCommunityAction(community.download, string.Empty, false, null);
                 SetCommunityAction(community.play, productionMode ? null : string.Empty, false, null);
@@ -4559,6 +4609,9 @@ namespace Words.UiMockups.WordListHub
                         Math.Min(8, selectedCommunityContentHash.Length))
                     : "COMMUNITY CONTENT")
                 : "SAMPLE CONTENT";
+#if UNITY_WEBGL
+            contentLabel = "OFFLINE MOCKUP";
+#endif
             SetText(community.detailMetadata, contentLabel + "  ·  " + LanguageLabel(item.Language)
                 + "  ·  " + item.WordCount + " words");
             List<string> previewWords = item.Words == null
@@ -4579,13 +4632,14 @@ namespace Words.UiMockups.WordListHub
                 true, () => DownloadDiscoveryItem(item.RemoteItemId));
             if (community.download != null && community.download.button != null)
                 community.download.button.interactable = !item.IsDownloaded;
-            SetCommunityAction(community.play,
-                productionMode ? null : "Play",
-                true,
-                () => BeginMockPlay(item.RemoteItemId));
+            SetCommunityAction(community.play, "Play", true, () => BeginMockPlay(item.RemoteItemId));
+#if UNITY_WEBGL
+            SetCommunityAction(community.report, null, false, null);
+#else
             SetCommunityAction(community.report,
                 productionMode ? null : "Report & hide for me", true,
                 () => ReportAndHideDiscoveryItem(item.RemoteItemId));
+#endif
         }
 
         private void SetCommunityAction(
@@ -4877,7 +4931,11 @@ namespace Words.UiMockups.WordListHub
                 challengeRubyWordsView.LayoutRoot.gameObject.SetActive(true);
 
             SetChallengeDetailHeader(binding, selected);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SetText(binding.detailWordsLabel, string.Empty);
+#else
             SetText(binding.detailWordsLabel, "WORDS  " + selected.WordCount);
+#endif
             RefreshChallengeDetailWords(selected.Words, "No words in this challenge.");
             bool canCopy = backend != null && backend.CanCreateLists && backend.CanDuplicateLists;
             bool canPlay = selected.IsChallengeUnlocked;
@@ -4964,7 +5022,7 @@ namespace Words.UiMockups.WordListHub
                 return;
             if (communityScrollRoutine != null)
                 StopCoroutine(communityScrollRoutine);
-            if (Application.isPlaying)
+            if (Application.isPlaying && isActiveAndEnabled)
                 communityScrollRoutine = StartCoroutine(RestoreCommunityScrollAfterLayoutRoutine(scroll, anchoredPosition));
             else
                 RestoreCommunityScroll(scroll, anchoredPosition);
@@ -5053,9 +5111,13 @@ namespace Words.UiMockups.WordListHub
 
         private string CommunityTrustNote()
         {
+#if UNITY_WEBGL
+            return "Offline mockup. Community activity stays in this session.";
+#else
             return productionMode
                 ? "SAMPLE DATA ONLY. Download, play, likes and reports stay in Community Preview; none are live or added to My Lists."
                 : "Downloads are read-only and appear in Community Downloads. Likes are separate.";
+#endif
         }
 
         private void OpenNewListDialog()
@@ -5648,6 +5710,9 @@ namespace Words.UiMockups.WordListHub
 
         private void CloseDialog()
         {
+#if UNITY_WEBGL
+            pendingOfflinePublicationListId = null;
+#endif
             pendingImportToken = null;
             pendingImportTags = string.Empty;
             if (editWordEditorView != null)

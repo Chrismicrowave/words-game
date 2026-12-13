@@ -14,9 +14,13 @@ public static class ChallengeTrackResolver
     /// <summary>Resolves the current locale's progression track without depending on UI types.</summary>
     public static string ResolvePreferredTrackPrefix(bool allowChineseAndMixed, string localeCode)
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return ChallengeTrackResolver.EnglishTrackPrefix;
+#else
         return allowChineseAndMixed && string.Equals(localeCode, "zh-Hans", StringComparison.Ordinal)
             ? ChineseTrackPrefix
             : EnglishTrackPrefix;
+#endif
     }
 
     public static string GetTrackPrefixForChallengeProvider(LevelWordListProvider provider)

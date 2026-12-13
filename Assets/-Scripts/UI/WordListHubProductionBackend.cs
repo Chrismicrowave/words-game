@@ -234,7 +234,11 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
                 communityUnlockRequirement, communityMilestoneVisible);
             results.Add(Project(item, true, unlocked, trackStars, rewardLabel, index + 1,
                 challengeCompleted,
+#if UNITY_WEBGL && !UNITY_EDITOR
+                unlocked));
+#else
                 profile != null && profile.unlockAllFeatures));
+#endif
         }
         return results.AsReadOnly();
     }
@@ -954,6 +958,9 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
 
     private bool IsChineseTrackAvailable()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return false;
+#else
         PhaseManager phaseManager = Services.Get<PhaseManager>();
         if (phaseManager == null || !phaseManager.AllowChineseAndMixed) return false;
         try
@@ -965,6 +972,7 @@ public sealed class WordListHubProductionBackend : IWordListHubBackend, IWordLis
         {
             return false;
         }
+#endif
     }
 
     private static MockupWordList Project(

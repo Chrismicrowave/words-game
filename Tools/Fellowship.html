@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sticky Words</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden;background:#262527}
+body{display:grid;place-items:center;color:#302c29;font-family:system-ui,sans-serif}
+canvas{display:block;outline:0;width:min(100vw,177.778vh);height:min(56.25vw,100vh);background:#efeee9}
+#loading{position:fixed;inset:0;background:#f4f2eb;display:grid;place-content:center;text-align:center}
+#loading[hidden]{display:none}
+h1{font:700 clamp(32px,5vw,62px) Georgia,serif;letter-spacing:-.055em;margin:0 0 .5em}
+p{font-size:clamp(14px,1.6vw,20px);max-width:38em;margin:0 1em;line-height:1.6}
+progress{appearance:none;border:none;border-radius:8px;overflow:hidden;width:min(340px,64vw);height:6px;margin:32px auto 12px}
+progress::-webkit-progress-bar{background:#dedbd0}progress::-webkit-progress-value{background:#c26235}
+#status{font-size:14px;color:#655d54}
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0" width="1280" height="720" aria-label="Sticky Words. Use a physical keyboard."></canvas>
+<div id="loading"><h1>Sticky Words</h1><p>Hold each letter as you spell the word.<br>If a key is already down, release it.</p><progress id="bar" max="1" value="0"></progress><p id="status" role="status">Loading…</p></div>
+<script src="Build/Review.loader.js"></script>
+<script>
+const canvas=document.querySelector('#game'),loading=document.querySelector('#loading'),bar=document.querySelector('#bar'),label=document.querySelector('#status');
+canvas.addEventListener('pointerdown',()=>canvas.focus());
+createUnityInstance(canvas,{
+  dataUrl:'Build/Review.data.unityweb',frameworkUrl:'Build/Review.framework.js.unityweb',codeUrl:'Build/Review.wasm.unityweb',
+  streamingAssetsUrl:'StreamingAssets',companyName:'Unihood Studio',productName:'Sticky Words', productVersion:'Review 1',
+  autoSyncPersistentDataPath:true,devicePixelRatio:Math.min(devicePixelRatio,1.5)
+},n=>{bar.value=n;label.textContent=n>=.9?'Starting…':'Loading '+Math.round(n*100)+'%'}).then(()=>{
+  loading.hidden=true;canvas.focus();
+}).catch(error=>{
+  console.error(error);label.textContent='Could not start the game. Please reload in a desktop browser with WebGL 2 enabled.';bar.hidden=true;
+});
+</script>
+</body>
+</html>

@@ -50,6 +50,28 @@ public sealed class GameDefaultSettings
 [CreateAssetMenu(fileName = "GameConfigProfile", menuName = "Words/Game Config Profile")]
 public sealed class GameConfigProfile : ScriptableObject
 {
+#if UNITY_WEBGL && !UNITY_EDITOR
+    public static bool ReviewUnlocked => PlayerPrefs.GetInt("Review.FirstWord", 0) == 1;
+    public static void UnlockReview()
+    {
+        if (ReviewUnlocked) return;
+        PlayerPrefs.SetInt("Review.FirstWord", 1);
+        PlayerPrefs.Save();
+    }
+
+    private void OnEnable()
+    {
+        debugAnyKeyCompletesWord = unlockAllFeatures = ignoreProgressionLocks = false;
+        enableSteamDiagnostics = false;
+        buildPurpose = BuildPurpose.PlayerRelease;
+        communityEnabled = allowChineseAndMixed = true;
+        customUnlockLevels = communityUnlockLevels = 1;
+        maxCustomLists = maxChallengeLevels = maxWordsPerList = 0;
+        defaults.crt = false;
+        defaults.showPinyin = true;
+        defaults.uiLanguage = "en";
+    }
+#endif
     [Header("Profile")]
     [Tooltip("Stable ID used to scope an optional first-run reset marker. Each profile must have a unique ID.")]
     public string profileId;
@@ -118,16 +140,24 @@ public sealed class GameConfigProfile : ScriptableObject
     /// <summary>Returns whether Custom can be opened without changing saved progression.</summary>
     public bool CanOpenCustomLists(int completedChallenges)
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return ReviewUnlocked;
+#else
         int completed = Mathf.Max(0, completedChallenges);
         return unlockAllFeatures || completed >= Mathf.Max(0, customUnlockLevels);
+#endif
     }
 
     /// <summary>Returns whether Community can be opened for the completed challenge count.</summary>
     public bool CanOpenCommunityLists(int completedChallenges)
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return ReviewUnlocked;
+#else
         int completed = Mathf.Max(0, completedChallenges);
         return unlockAllFeatures || (communityEnabled
             && completed >= Mathf.Max(0, communityUnlockLevels));
+#endif
     }
 
     private void OnValidate()

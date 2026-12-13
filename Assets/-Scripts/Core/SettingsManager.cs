@@ -131,7 +131,11 @@ public class SettingsManager : SingletonBehaviour<SettingsManager>
     public void Load()
     {
         ApplyAudio();
+#if UNITY_WEBGL && !UNITY_EDITOR
+        PlayerPrefs.SetInt(KeyCRTFilter, 0);
+#else
         ApplyDisplay();
+#endif
         ApplyCRT();
     }
 

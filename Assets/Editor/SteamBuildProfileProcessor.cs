@@ -19,6 +19,7 @@ public sealed class SteamBuildProfileProcessor : IPreprocessBuildWithReport, IPo
         if (report == null)
             throw new BuildFailedException("Steam build validation received no build report.");
 
+        if (report.summary.platform == BuildTarget.WebGL) return;
         GameConfig config = AssetDatabase.LoadAssetAtPath<GameConfig>(GameConfigAssetPath);
         string error = ValidateBuild(config != null ? config.activeProfile : null,
             report.summary.platform, report.summary.options);
@@ -31,6 +32,7 @@ public sealed class SteamBuildProfileProcessor : IPreprocessBuildWithReport, IPo
         if (report == null || report.summary.result != BuildResult.Succeeded)
             return;
 
+        if (report.summary.platform == BuildTarget.WebGL) return;
         GameConfig config = AssetDatabase.LoadAssetAtPath<GameConfig>(GameConfigAssetPath);
         GameConfigProfile profile = config != null ? config.activeProfile : null;
         if (profile == null)

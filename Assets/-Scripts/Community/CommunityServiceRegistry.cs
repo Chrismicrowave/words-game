@@ -117,7 +117,11 @@ namespace Words.Community
             if (shared != null) return shared;
             try
             {
+#if UNITY_WEBGL
+                shared = BrowserCommunityGateway.CreateService();
+#else
                 shared = factory != null ? factory() : new UnavailableCommunityService();
+#endif
             }
             catch (Exception exception)
             {

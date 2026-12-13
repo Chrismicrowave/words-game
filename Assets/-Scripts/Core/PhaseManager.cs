@@ -31,7 +31,11 @@ public class PhaseManager : SingletonBehaviour<PhaseManager>
         : allowChineseAndMixed;
     public GameConfigProfile ActiveProfile => config != null ? config.activeProfile : null;
     public string PreferredProgressTrackPrefix => ChallengeTrackResolver.ResolvePreferredTrackPrefix(
+#if UNITY_WEBGL && !UNITY_EDITOR
+        AllowChineseAndMixed, "en");
+#else
         AllowChineseAndMixed, GetSelectedLocaleCode());
+#endif
     public int CompletedChallengesForProfile =>
         ChallengeProgression.GetCompletedChallengesForTrack(PreferredProgressTrackPrefix);
     public bool IsCustomUnlockedForProfile => ActiveProfile != null

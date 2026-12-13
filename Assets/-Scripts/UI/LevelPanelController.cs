@@ -62,8 +62,16 @@ public class LevelPanelController : MonoBehaviour
     public bool CanEditListsFromHub => IsCustomUnlocked;
     public bool CanDeleteListsFromHub => IsCustomUnlocked;
     public bool CanDuplicateListsFromHub => IsCustomUnlocked;
+#if UNITY_WEBGL && !UNITY_EDITOR
+    public bool CanImportListsFromHub => false;
+#else
     public bool CanImportListsFromHub => IsCustomUnlocked;
+#endif
+#if UNITY_WEBGL && !UNITY_EDITOR
+    public bool CanExportListsFromHub => false;
+#else
     public bool CanExportListsFromHub => IsCustomUnlocked;
+#endif
     public bool CanOpenLibraryFromHub => IsCustomUnlocked;
     public bool CanOpenCommunityFromHub => IsCommunityEnabledFromHub && IsCommunityUnlocked;
     public bool HasAccessProfileFromHub => ActiveProfile != null;
@@ -241,12 +249,16 @@ public class LevelPanelController : MonoBehaviour
     /// <summary>Returns true when the current Unity locale is Chinese (zh-Hans).</summary>
     private static bool IsChineseLocale()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return false;
+#else
         try
         {
             var locale = UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocale;
             return locale != null && locale.Identifier.Code == "zh-Hans";
         }
         catch { return false; }
+#endif
     }
 
     private void UpdateOkButtonState()

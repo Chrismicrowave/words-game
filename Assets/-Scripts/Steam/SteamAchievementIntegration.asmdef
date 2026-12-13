@@ -20,6 +20,7 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [
+        "!UNITY_WEBGL",
         "WORD_ACHIEVEMENT_STEAMWORKS"
     ],
     "versionDefines": [

@@ -457,18 +457,39 @@ public class LevelWordListProvider : IWordListProvider
         }
     }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    // StreamingAssets are URLs in the browser. Keep the real file-based provider and
+    // give it only the curated selection, independent of the browser locale.
+    private static string reviewDirectory;
+    public static string GetChallengeDirectory()
+    {
+        if (reviewDirectory != null) return reviewDirectory;
+        string dir = Path.Combine(Application.temporaryCachePath, "ReviewLevels");
+        Directory.CreateDirectory(dir);
+        foreach (var level in Resources.LoadAll<TextAsset>("ReviewLevels"))
+            File.WriteAllText(Path.Combine(dir, level.name + ".txt"), level.text, Utf8NoBom);
+        reviewDirectory = dir;
+        return dir;
+    }
+#else
     public static string GetChallengeDirectory() => Path.Combine(Application.streamingAssetsPath, "Levels");
+#endif
     public static string GetCustomDirectory() => Path.Combine(Application.persistentDataPath, "Levels", "Custom");
 
     public static void SeedCustomDirectoryIfEmpty()
     {
         string dir = GetCustomDirectory();
         if (Directory.Exists(dir) && Directory.GetFiles(dir, "*.txt").Length > 0) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "custom-list-01.txt"), "// u:" + Guid.NewGuid().ToString("N") + "\nhello world", Utf8NoBom);
+#else
         string srcPath = Path.Combine(Application.streamingAssetsPath, "DefaultCustom", "custom-list-01.txt");
         if (!File.Exists(srcPath)) return;
         Directory.CreateDirectory(dir);
         string destPath = Path.Combine(dir, "custom-list-01.txt");
         File.WriteAllText(destPath, "// u:" + Guid.NewGuid().ToString("N") + "\n" + File.ReadAllText(srcPath), Utf8NoBom);
+#endif
     }
 
     public static List<LevelWordListProvider> ScanDirectory(string directory, bool isEditable = false)
