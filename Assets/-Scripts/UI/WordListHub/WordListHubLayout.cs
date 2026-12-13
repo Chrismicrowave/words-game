@@ -444,111 +444,158 @@ namespace Words.UiMockups.WordListHub
         private void ShowCommunityByline(Transform row, MockupDiscoveryItem item)
         {
             var byline = PanelCaption(row, "Byline", sceneBindings.community.detailTitle);
-            byline.text = item.RemoteAuthor + "   /   " + item.LikeCount + " likes";
+            byline.text = item.RemoteAuthor;
+            var likes = PanelCaption(row, "CommunityLikes", sceneBindings.community.detailTitle);
+            likes.text = item.LikeCount == 1 ? "1 like" : item.LikeCount + " likes";
         }
 
-        private float LayoutPanelRows(IReadOnlyList<RectTransform> tiles, float width, float top)
+        private float LayoutPanelTiles(IReadOnlyList<RectTransform> tiles, float width, float top)
         {
+            const float gap = 16f;
+            int columns = Mathf.Clamp(Mathf.FloorToInt((width + gap) / (246f + gap)), 1, 3);
+            float size = (width - gap * (columns - 1)) / columns;
             bool levels = currentPage == Page.Challenges;
-            bool feed = currentPage == Page.Community;
-#if UNITY_WEBGL && !UNITY_EDITOR
-            int columns = levels ? 2 : 1;
-#else
-            int columns = levels ? 3 : 1;
-#endif
-            float gap = levels ? 16 : 9;
-            float w = (width - gap * (columns - 1)) / columns;
-            float h = levels ? 176 : feed ? 111 : 87;
+
             for (int i = 0; i < tiles.Count; i++)
             {
-                RectTransform row = tiles[i];
-                SetTopLeftRect(row, i % columns * (w + gap), top + i / columns * (h + gap), w, h);
-                if (row.TryGetComponent(out LayoutElement layout))
+                RectTransform tile = tiles[i];
+                SetTopLeftRect(tile, i % columns * (size + gap), top + i / columns * (size + gap), size, size);
+                if (tile.TryGetComponent(out LayoutElement layout))
                 {
-                    layout.minWidth = layout.preferredWidth = w;
-                    layout.minHeight = layout.preferredHeight = h;
+                    layout.minWidth = layout.preferredWidth = size;
+                    layout.minHeight = layout.preferredHeight = size;
                 }
 
-                if (levels && row.TryGetComponent(out WordListHubLibraryRowView level))
-                {
-                    LayoutLevelTile(level, w, i + 1);
-                    continue;
-                }
-
-                // Both scene-authored rows and pooled result rows use the same template.
-                foreach (TMP_Text label in row.GetComponentsInChildren<TMP_Text>(true))
-                {
-                    switch (label.name)
-                    {
-                        case "ListTitle":
-                        case "DiscoveryTitle":
-                            Place(label, 21, 4, w-423, 44);
-                            InkText(label, 28, palette.Ink, true, TextAlignmentOptions.Left, true);
-                            break;
-                        case "ListMetadata":
-                        case "DiscoveryMetadata":
-                            Place(label, 21, 47, w-441, 33);
-                            InkText(label, 21, palette.Secondary);
-                            break;
-                        case "Byline":
-                            Place(label, 21, 77, w-325, 31);
-                            InkText(label, 19, palette.Secondary);
-                            break;
-                        case "FavoriteMark":
-                            Place(label, w-66, 11, 59, 63);
-                            InkText(label, 38, FavoriteInk(label), false, TextAlignmentOptions.Center);
-                            label.raycastTarget = true;
-                            break;
-                        case "BestTime":
-                            Place(label, w-203, 21, 124, 44);
-                            InkText(label, 23, palette.Ink, true, TextAlignmentOptions.Right);
-                            break;
-                        case "PersonalStars":
-                            Place(label, w-351, 11, 150, 44);
-                            InkText(label, 23, palette.Reward, false, TextAlignmentOptions.Center);
-                            break;
-                        case "DiscoveryStatus":
-                            Place(label, w-182, 69, 162, 35);
-                            InkText(label, 18, palette.Accent, true, TextAlignmentOptions.Right);
-                            break;
-                    }
-                }
-                if (!feed && row.TryGetComponent(out WordListHubLibraryRowView item) && item.badgeRoot)
-                {
-                    Place(item.badgeRoot.transform, w-436, 57, 221, 26);
-                    if (item.badge && item.badge.transform != item.badgeRoot.transform)
-                        Inset(item.badge.rectTransform, 2, 0);
-                }
+                if (levels && tile.TryGetComponent(out WordListHubLibraryRowView level))
+                    LayoutLevelTile(level, size, i + 1);
+                else
+                    LayoutWordListTile(tile, size);
             }
-            return ((tiles.Count+columns-1)/columns)*(h+gap)-gap;
+
+            int rowCount = (tiles.Count + columns - 1) / columns;
+            return rowCount * size + (rowCount - 1) * gap;
         }
 
-        private void LayoutLevelTile(WordListHubLibraryRowView row, float w, int ordinal)
+        private void LayoutWordListTile(RectTransform tile, float size)
+        {
+            // Scene-authored and generated rows share these label names.
+            foreach (TMP_Text label in tile.GetComponentsInChildren<TMP_Text>(true))
+            {
+                switch (label.name)
+                {
+                    case "ListTitle":
+                    case "DiscoveryTitle":
+                        LayoutCardTitle(label, size);
+                        break;
+                    case "ListMetadata":
+                    case "DiscoveryMetadata":
+                        LayoutCardMetadata(label, size);
+                        break;
+                    case "Byline":
+                        Place(label, 18, size * .67f, size - 36, 31);
+                        InkText(label, 19, palette.Secondary);
+                        break;
+                    case "CommunityLikes":
+                        Place(label, 18, 10, size - 112, 31);
+                        InkText(label, 19, palette.Secondary, true);
+                        break;
+                    case "FavoriteMark":
+                        var favorite = label.GetComponentInParent<Button>(true);
+                        if (favorite && favorite.transform != tile)
+                        {
+                            Place(favorite, size - 60, 6, 48, 46);
+                            if (label.transform != favorite.transform)
+                                Inset(label.rectTransform, 1, 1);
+                        }
+                        else
+                            Place(label, size - 60, 6, 48, 46);
+                        InkText(label, 34, FavoriteInk(label), false, TextAlignmentOptions.Center);
+                        label.raycastTarget = true;
+                        break;
+                    case "BestTime":
+                        LayoutCardTime(label, size);
+                        break;
+                    case "PersonalStars":
+                        LayoutCardStars(label, size);
+                        break;
+                    case "DiscoveryStatus":
+                        Place(label, size - 99, 10, 81, 31);
+                        InkText(label, 16, palette.Accent, true, TextAlignmentOptions.Right);
+                        break;
+                }
+            }
+
+            if (tile.TryGetComponent(out WordListHubLibraryRowView item) && item.badgeRoot)
+                LayoutCardBadge(item.badgeRoot, item.badge, size);
+            else if (sceneBindings.library.authoredRows != null)
+                foreach (var authored in sceneBindings.library.authoredRows)
+                    if (authored?.root && authored.root.transform == tile)
+                    {
+                        LayoutCardBadge(authored.badgeRoot, authored.badge, size);
+                        break;
+                    }
+        }
+
+        private void LayoutCardTitle(TMP_Text label, float size)
+        {
+            Place(label, 18, size * .18f, size - 36, size * .29f);
+            InkText(label, 32, palette.Ink, true, TextAlignmentOptions.MidlineLeft, true);
+        }
+
+        private void LayoutCardMetadata(TMP_Text label, float size)
+        {
+            Place(label, 18, size * .52f, size - 36, 32);
+            InkText(label, 19, palette.Secondary);
+        }
+
+        private void LayoutCardTime(TMP_Text label, float size)
+        {
+            Place(label, size - 124, size - 52, 106, 35);
+            InkText(label, 20, palette.Ink, true, TextAlignmentOptions.Right);
+        }
+
+        private void LayoutCardStars(TMP_Text label, float size)
+        {
+            Place(label, 18, size - 52, size - 148, 35);
+            InkText(label, 22, palette.Reward);
+        }
+
+        private void LayoutCardBadge(GameObject root, TMP_Text label, float size)
+        {
+            if (!root) return;
+            Place(root.transform, 18, 10, size - 84, 31);
+            if (!label) return;
+            if (label.transform != root.transform)
+                Inset(label.rectTransform, 2, 0);
+            InkText(label, 16, palette.Ink, true);
+        }
+
+        private void LayoutLevelTile(WordListHubLibraryRowView row, float size, int ordinal)
         {
             bool locked = string.IsNullOrEmpty(row.metadata?.text);
-            var id = PanelCaption(row.transform,"LevelNumber",sceneBindings.navChallenges.label);
+            var id = PanelCaption(row.transform, "LevelNumber", sceneBindings.navChallenges.label);
             id.text = locked ? string.Empty : "LEVEL  " + ordinal.ToString("00");
-            Place(id, 19, 10, w-38, 31);
+            Place(id, 18, 10, size - 36, 31);
             InkText(id, 19, palette.Secondary, true);
-            Place(row.title, 19, 42, w-38, 53);
-            InkText(row.title, 32, palette.Ink, true, TextAlignmentOptions.Left, true);
-            Place(row.metadata, 19, 95, w-38, 32);
-            InkText(row.metadata, 19, palette.Secondary);
-            Place(row.bestTime, w-124, 131, 106, 32);
-            InkText(row.bestTime, 20, palette.Ink, true, TextAlignmentOptions.Right);
-            Place(row.recordStars, 18, 130, w-148, 35);
-            InkText(row.recordStars, 22, palette.Reward);
-            if (row.badgeRoot) Place(row.badgeRoot.transform, w-115, 8, 100, 30);
+            LayoutCardTitle(row.title, size);
+            LayoutCardMetadata(row.metadata, size);
+            LayoutCardStars(row.recordStars, size);
+            LayoutCardTime(row.bestTime, size);
+            if (row.badgeRoot) Place(row.badgeRoot.transform, size - 115, 8, 100, 30);
             if (row.unlockRewardBanner)
             {
-                Place(row.unlockRewardBanner, 17, locked ? 100 : 5, locked ? w-34 : w-33, 35);
+                Place(row.unlockRewardBanner, 18, locked ? size * .52f : 8, size - 36, 35);
                 InkText(row.unlockRewardBanner, 18, palette.Accent, true,
                     locked ? TextAlignmentOptions.Left : TextAlignmentOptions.Right, true);
-                if (!locked) { Place(id, 18, 9, 98, 30); Place(row.unlockRewardBanner, 119, 5, w-134, 35); }
+                if (!locked)
+                {
+                    Place(id, 18, 10, 98, 31);
+                    Place(row.unlockRewardBanner, 119, 5, size - 137, 35);
+                }
             }
             if (!locked) return;
             var shackle = PanelPart<Image>(row.transform, "LockShackle");
-            Place(shackle, w-49, 21, 17, 18);
+            Place(shackle, size - 49, 21, 17, 18);
             shackle.color = palette.Muted;
             var inset = PanelPart<Image>(shackle.transform, "Inside");
             Place(inset, 4, 4, 9, 11);
@@ -572,10 +619,29 @@ namespace Words.UiMockups.WordListHub
             }
             foreach (var text in row.GetComponentsInChildren<TMP_Text>(true))
             {
-                bool highlight = text.name == "PersonalStars" || text.name == "LevelNumber";
-                if (text.name == "FavoriteMark") text.color = FavoriteInk(text);
-                else if (highlight) text.color = palette.Reward;
-                else if (text.name != "UnlockRewardBanner") text.color = palette.Ink;
+                switch (text.name)
+                {
+                    case "FavoriteMark":
+                        text.color = FavoriteInk(text);
+                        break;
+                    case "PersonalStars":
+                        text.color = palette.Reward;
+                        break;
+                    case "ListMetadata":
+                    case "DiscoveryMetadata":
+                    case "Byline":
+                    case "CommunityLikes":
+                    case "LevelNumber":
+                        text.color = palette.Secondary;
+                        break;
+                    case "DiscoveryStatus":
+                    case "UnlockRewardBanner":
+                        text.color = palette.Accent;
+                        break;
+                    default:
+                        text.color = palette.Ink;
+                        break;
+                }
             }
         }
     }
